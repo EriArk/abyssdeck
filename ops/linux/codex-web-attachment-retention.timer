@@ -1,0 +1,10 @@
+[Unit]
+Description=AbyssDeck daily old attachment cleanup
+[Timer]
+OnCalendar=*-*-* 03:40:00
+OnBootSec=15min
+RandomizedDelaySec=5min
+Persistent=true
+Unit=codex-web-attachment-retention.service
+[Install]
+WantedBy=timers.target

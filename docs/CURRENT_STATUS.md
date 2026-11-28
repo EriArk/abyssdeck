@@ -1,4 +1,35 @@
-# Текущий статус — 22 ноября 2026
+# Текущий статус — 28 ноября 2026
+
+## Old uploaded attachment retention (2026-11-28)
+
+The owner's upload failure was the separate 2 GiB attachment quota, not disk
+exhaustion. Before cleanup, 650 uploads occupied 2,095,498,971 quota bytes.
+The installed host cleanup removed 107 eligible sent uploads older than 30 days,
+reclaiming 630,494,506 physical bytes including JPEG previews. Remaining quota
+usage is 1,483,879,674 bytes (543 attachments), leaving 663,603,974 bytes available.
+All removed original/preview paths were verified absent. All 57 threads and both
+message-history tables were preserved; history counts continued increasing.
+
+`ops/linux/attachment_retention.py` uses the owner database and canonical uploads
+root only. It excludes recent files, drafts, active/unknown native work, uncertain
+commands, and attachment/message references in reviews, notes and GUI previews.
+A durable `host_attachment_retention` ledger permits recovery after interrupted
+unlinking and rejects changed file identities. Expired metadata is removed so
+ordinary attachment reads return not-found instead of a missing-file stream.
+Dry runs are the default; deletion requires `--apply`. Runs share the existing
+`send-handoff-deploy.lock`, defer during deployment/backup, and process up to
+1,000 attachments. Other users, native history and PC originals are untouched.
+
+The helper is installed at `~/.local/lib/codex-web/attachment_retention.py` on the
+server. `codex-web-attachment-retention.timer` is enabled in the lingering
+`abysscloud` user manager: daily at 03:40 server time plus up to five minutes of
+jitter, and after boot. Its service reads the existing `backup.env` state path.
+The first service run succeeded; next scheduled run is November 29 at 03:43 UTC.
+The last run summary is `attachment-retention-last.json` in the server state root.
+Six focused Python cases cover eligibility/history, dry run, unsafe files,
+interrupted deletion, changed-file recovery and deployment-lock deferral.
+Hub health remains OK; no application or native Codex restart was performed.
+
 
 ## HTML gallery preview size (2026-11-22)
 

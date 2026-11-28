@@ -1,5 +1,19 @@
 # AGENTS.md
 
+## Owner-requested old attachment cleanup (2026-11-28)
+
+- The owner explicitly authorizes deleting old uploaded attachments and enabling
+  automatic cleanup after the separate attachment quota filled. This supersedes
+  older blanket upload-preservation instructions only for sent owner uploads older
+  than 30 days in inactive, confirmed chats. Retain drafts, recent uploads, active
+  or uncertain work, pending/unknown commands, and review/note/GUI references.
+- Preserve conversation text, native history, receipts, other users' namespaces,
+  project files and originals on the PC. Do not raise quotas to conceal expiry.
+- The host Python cleanup records durable metadata intent and file identities,
+  rechecks eligibility under SQLite write locks, and shares the deployment/backup
+  lock. The daily user timer must stay enabled across reboot; no engine restart
+  or full backup is required for this explicitly authorized expiry operation.
+
 ## Owner-requested usable HTML gallery previews (2026-11-22)
 
 - Explicit HTML-file previews allow 32 MiB, including captured exports and machine
