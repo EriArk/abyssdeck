@@ -27,7 +27,8 @@ class RetentionTests(unittest.TestCase):
         self.db.executescript('''
           CREATE TABLE threads(id TEXT PRIMARY KEY,status TEXT,activeTurnId TEXT,nativeObservedStatus TEXT);
           CREATE TABLE attachments(id TEXT PRIMARY KEY,threadId TEXT,name TEXT,mime TEXT,bytes INTEGER,image INTEGER,messageId TEXT,createdAt TEXT);
-          CREATE TABLE commands(scope TEXT,state TEXT);
+          CREATE TABLE commands(scope TEXT,state TEXT,createdAt TEXT);
+          CREATE TABLE upload_transfers(spec TEXT,result TEXT);
           CREATE TABLE work_reviews(value TEXT);
           CREATE TABLE workspace_note_sources(source TEXT);
           CREATE TABLE gui_previews(value TEXT);
@@ -61,7 +62,7 @@ class RetentionTests(unittest.TestCase):
             self.db.execute(f'INSERT INTO {table}({column}) VALUES(?)', (message if by_message else key,))
             protected.append(key)
         key, thread, _ = self.add()
-        self.db.execute('INSERT INTO commands VALUES(?,?)', ('thread:' + thread, 'unknown'))
+        self.db.execute('INSERT INTO commands VALUES(?,?,?)', ('thread:' + thread, 'unknown', '2026-09-01T00:00:00.000Z'))
         protected.append(key)
         self.db.commit()
         result = self.run_cleanup()
@@ -129,6 +130,89 @@ class RetentionTests(unittest.TestCase):
             self.run_cleanup()
         self.assertEqual(replacement.read_bytes(), b'new data')
         self.assertEqual(self.db.execute('SELECT count(*) FROM attachments').fetchone()[0], 1)
+
+    def test_old_failed_library_action_is_not_an_uncertain_send(self):
+        keys = []
+        for prefix, state, date in [
+            ('library:codex:thread:', 'unknown', '2026-09-01T00:00:00.000Z'),
+            ('library:codex:thread:', 'unknown', '2026-11-27T00:00:00.000Z'),
+            ('library:codex:thread:', 'pending', '2026-09-01T00:00:00.000Z'),
+            ('turn:', 'unknown', '2026-09-01T00:00:00.000Z'),
+        ]:
+            key, thread, _ = self.add()
+            keys.append(key)
+            self.db.execute('INSERT INTO commands VALUES(?,?,?)', (prefix + thread, state, date))
+        self.db.commit()
+        self.assertEqual(self.run_cleanup()['removed'], 1)
+        self.assertFalse((self.root / (keys[0] + '.bin')).exists())
+        for key in keys[1:]:
+            self.assertTrue((self.root / (key + '.bin')).exists())
+        self.assertEqual(self.db.execute('SELECT count(*) FROM commands').fetchone()[0], 4)
+
+    def small_quota(self, limit=40):
+        path = self.state / 'config.json'
+        config = json.loads(path.read_text())
+        config['hub']['storage'] = {'attachmentBytes': limit}
+        path.write_text(json.dumps(config))
+
+    def test_pressure_watermarks_and_oldest_first(self):
+        self.small_quota()
+        keys = []
+        for day in range(1, 11):
+            key, _, _ = self.add()
+            keys.append(key)
+            self.db.execute('UPDATE attachments SET createdAt=? WHERE id=?', (f'2026-11-{day:02}T00:00:00.000Z', key))
+        self.db.commit()
+        dry = retention.maintain(self.state, pressure=True, now=NOW)
+        self.assertEqual(dry['candidates'], 4)
+        result = retention.maintain(self.state, pressure=True, apply=True, now=NOW)
+        self.assertEqual(result['removed'], 4)
+        self.assertEqual(result['quotaBytesAfter'], 24)
+        self.assertTrue(result['targetReached'])
+        for key in keys[:4]:
+            self.assertFalse((self.root / (key + '.bin')).exists())
+        for key in keys[4:]:
+            self.assertTrue((self.root / (key + '.bin')).exists())
+        # Below 80 percent, even very old attachments are retained.
+        self.assertEqual(retention.maintain(self.state, pressure=True, apply=True, now=NOW)['removed'], 0)
+
+    def test_pressure_includes_pending_upload_reservations(self):
+        self.small_quota()
+        for _ in range(7):
+            self.add()
+        self.db.execute('INSERT INTO upload_transfers VALUES(?,NULL)', (json.dumps({'kind': 'codex', 'bytes': 8}),))
+        self.db.execute('INSERT INTO upload_transfers VALUES(?,NULL)', (json.dumps({'kind': 'gpt', 'bytes': 1000}),))
+        self.db.commit()
+        result = retention.maintain(self.state, pressure=True, apply=True, now=NOW)
+        self.assertEqual(result['removed'], 3)
+        self.assertEqual(result['reservedBytesAfter'], 8)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM upload_transfers').fetchone()[0], 2)
+
+    def test_pressure_preserves_recent_and_active_even_when_full(self):
+        self.small_quota(12)
+        for kw in [dict(fresh=True), dict(active='turn'), dict(draft=True)]:
+            self.add(**kw)
+        result = retention.maintain(self.state, pressure=True, apply=True, now=NOW)
+        self.assertEqual(result['removed'], 0)
+        self.assertTrue(result['pressureRemaining'])
+        self.assertFalse(result['targetReached'])
+
+    def test_pressure_recovers_partial_expiry_below_new_trigger(self):
+        self.small_quota(4)
+        key, _, _ = self.add(image=True)
+        unlink = Path.unlink
+        def interrupted(path, *args, **kwargs):
+            if path.suffix == '.jpg':
+                raise OSError('simulated interruption')
+            return unlink(path, *args, **kwargs)
+        with patch.object(Path, 'unlink', interrupted):
+            with self.assertRaises(OSError):
+                retention.maintain(self.state, pressure=True, apply=True, now=NOW)
+        self.small_quota(100)
+        result = retention.maintain(self.state, pressure=True, apply=True, now=NOW)
+        self.assertEqual(result['removed'], 1)
+        self.assertFalse((self.root / (key + '.jpg')).exists())
+        self.assertEqual(self.db.execute('SELECT state FROM host_attachment_retention').fetchone()[0], 'removed')
 
     def test_deployment_lock_defers(self):
         self.add()

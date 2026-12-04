@@ -1,5 +1,20 @@
 # AGENTS.md
 
+## Owner-requested attachment cleanup near quota (2026-12-04)
+
+- Automatic cleanup now follows capacity: check every five minutes, trigger at
+  80% of the configured attachment quota including incomplete Codex reservations,
+  remove the oldest eligible sent files toward 65%, protecting the last seven
+  days. This supersedes the automatic 30-day-only policy below. Below the trigger,
+  leave uploads alone. A manual age-based cleanup remains explicitly selectable.
+- Preserve active/uncertain chats, drafts, pinned evidence, real uncertain sends
+  and all command receipts. Failed library metadata actions older than 30 days
+  do not consume uploads and must not indefinitely pin otherwise inactive chats;
+  pending library actions and recent failures remain protected.
+- Retry after backup/deployment lock contention at the next five-minute check.
+  Never bypass the lock or protection rules merely to reach the 65% target. Report
+  remaining pressure truthfully if protected content prevents reaching it.
+
 ## Owner-requested old attachment cleanup (2026-11-28)
 
 - The owner explicitly authorizes deleting old uploaded attachments and enabling

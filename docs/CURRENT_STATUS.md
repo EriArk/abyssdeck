@@ -1,4 +1,42 @@
-# Текущий статус — 28 ноября 2026
+# Текущий статус — 4 декабря 2026
+
+## Attachment cleanup under quota pressure (2026-12-04)
+
+The repeated upload error had two concrete causes: nightly cleanup coincided
+with the backup/deployment lock and deferred until the following night; old
+unknown library metadata actions also pinned entire inactive chats indefinitely.
+No unfinished transfer reservation remained at diagnosis. Upload usage had grown
+back to 2,083,825,718 bytes under the unchanged 2 GiB quota.
+
+The owner now requests cleanup as capacity approaches the limit and immediate
+reclamation. `--pressure` checks used bytes plus incomplete Codex reservations,
+triggers at 80%, and expires oldest eligible sent uploads toward 65%. The last
+seven days, drafts, live/uncertain work, genuine uncertain commands and pinned
+references remain protected. Only exact old failed library metadata scopes are
+excluded from the command guard; their durable receipts are never modified.
+The manual age-only mode remains available without `--pressure`.
+
+Immediate cleanup removed 69 attachments: 446,864,540 quota bytes and
+459,864,315 physical bytes including previews. Usage fell to 1,621,479,858 bytes
+(75.5%), leaving 526,003,790 bytes before subsequent uploads. Remaining protected
+files prevented reaching 65%; the cleanup correctly stopped without weakening
+those protections. Removed originals/previews were verified absent. Hub/engine
+remained healthy and were not restarted. Two subsequent uploads completed
+(84,049,456 and 15,481,320 bytes), proving capacity was usable again. A following
+pressure run removed one more eligible 197,468-byte file: 70 files and 460,061,783
+physical bytes reclaimed in total. After those new uploads, 426,670,482 quota
+bytes remain free; protected content still prevents reaching the low watermark.
+
+The installed timer now checks every five minutes (up to 20 seconds jitter) and
+after boot. A busy backup causes a skip followed by another check rather than a
+full day's wait. The enabled timer/service and current helper were verified on
+the server. Below 80% no age-based automatic deletion occurs. This supersedes
+the November 28 daily schedule. Eleven focused cases cover pressure thresholds,
+oldest-first ordering, active/recent protection, upload reservations, distinguishing
+library failures from uncertain sends, dry runs, interrupted deletion, changed
+files, resuming durable expiry below the trigger and lock contention. New uploads still need sufficient unprotected quota;
+this timer is not a synchronous upload-admission hook.
+
 
 ## Old uploaded attachment retention (2026-11-28)
 

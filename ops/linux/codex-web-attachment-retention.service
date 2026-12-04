@@ -1,5 +1,5 @@
 [Unit]
-Description=AbyssDeck remove sent uploads older than 30 days from inactive chats
+Description=AbyssDeck free attachment capacity at 80 percent usage
 [Service]
 Type=oneshot
 EnvironmentFile=%h/.config/codex-web/backup.env
@@ -7,4 +7,4 @@ UMask=0077
 Nice=10
 IOSchedulingClass=idle
 TimeoutStartSec=10min
-ExecStart=/usr/bin/python3 %h/.local/lib/codex-web/attachment_retention.py --state ${CODEX_WEB_STATE} --days 30 --apply
+ExecStart=/usr/bin/python3 %h/.local/lib/codex-web/attachment_retention.py --state ${CODEX_WEB_STATE} --pressure --apply

@@ -1,9 +1,9 @@
 [Unit]
-Description=AbyssDeck daily old attachment cleanup
+Description=AbyssDeck attachment capacity checks and cleanup retries
 [Timer]
-OnCalendar=*-*-* 03:40:00
-OnBootSec=15min
-RandomizedDelaySec=5min
+OnCalendar=*-*-* *:0/5:00
+OnBootSec=2min
+RandomizedDelaySec=20s
 Persistent=true
 Unit=codex-web-attachment-retention.service
 [Install]
