@@ -5,6 +5,16 @@ import { CopyButton } from "./CopyButton";
 import { LiveCommandOutput } from "./LiveCommandOutput";
 import "./turnDetails.css";
 
+type WorkProgress = NativeWork & {
+  timing?: { startedAt: string; lastActivityAt: string; now: number };
+};
+function elapsed(ms: number) {
+  const minutes = Math.max(0, Math.floor(ms / 60000));
+  if (minutes < 1) return "меньше минуты";
+  return minutes < 60
+    ? minutes + " мин"
+    : Math.floor(minutes / 60) + " ч " + (minutes % 60) + " мин";
+}
 interface Detail {
   itemId?: string;
   seq: number;
@@ -23,7 +33,7 @@ export function TurnDetails({
 }) {
   const [items, setItems] = useState<Detail[]>([]),
     [error, setError] = useState("");
-  const [work, setWork] = useState<NativeWork>({ turnId: null });
+  const [work, setWork] = useState<WorkProgress>({ turnId: null });
   useEffect(() => {
     let disposed = false,
       pending = false;
@@ -35,7 +45,7 @@ export function TurnDetails({
       if (disposed || pending || document.visibilityState === "hidden") return;
       pending = true;
       try {
-        const value = await api<NativeWork & { items: Detail[] }>(
+        const value = await api<WorkProgress & { items: Detail[] }>(
           `/threads/${threadId}/progress${turnId ? "?turnId=" + encodeURIComponent(turnId) : ""}`,
           { signal: controller.signal },
         );
@@ -62,6 +72,12 @@ export function TurnDetails({
   }, [threadId, turnId]);
   return (
     <section id={id} className="turn-details" aria-label="Ход работы">
+      {work.timing && (
+        <p className="muted">
+          В работе {elapsed(work.timing.now - Date.parse(work.timing.startedAt))} · Последнее
+          действие {new Date(work.timing.lastActivityAt).toLocaleTimeString("ru-RU")}
+        </p>
+      )}
       {work.plan && (
         <div className="native-plan">
           <strong>Шаги Codex</strong>

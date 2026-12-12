@@ -11,6 +11,7 @@ import {
   NotSubmittedError,
 } from "@codex-web/shared";
 import sharp from "sharp";
+import { mediaInput } from "./media-input.js";
 import type { Store } from "./store.js";
 export const MAX_FILE_BYTES = 25 * 1024 * 1024;
 export const MAX_ATTACHMENTS = 8;
@@ -218,6 +219,7 @@ export class Attachments {
     threadId: string,
     ids: string[],
     supportsImages: boolean,
+    supportsAudio = false,
   ): Promise<{ files: Attachment[]; input: Record<string, unknown>[]; release: () => void }> {
     if (ids.length > MAX_ATTACHMENTS || new Set(ids).size !== ids.length)
       throw new HubError(400, "INVALID_ATTACHMENTS", "Проверь список вложений");
@@ -247,7 +249,7 @@ export class Attachments {
         Math.min(30 * 60_000, (files.reduce((n, f) => n + f.bytes, 0) / (256 * 1024)) * 1000),
       );
     const input: Record<string, unknown>[] = [],
-      references: { name: string; path: string }[] = [];
+      references: { name: string; path: string; media?: string[] }[] = [];
     try {
       for (const file of files) {
         const path = await stageAttachment(
@@ -258,7 +260,8 @@ export class Attachments {
           this.path(file.id),
           deadline,
         );
-        references.push({ name: file.name, path });
+        const reference: (typeof references)[number] = { name: file.name, path };
+        references.push(reference);
         if (file.image) {
           const imagePath = await stageAttachment(
             machine,
@@ -269,6 +272,31 @@ export class Attachments {
             deadline,
           );
           input.push({ type: "localImage", path: imagePath });
+        } else {
+          const preview = await mediaInput(
+            this.path(file.id),
+            file.name,
+            supportsImages,
+            supportsAudio,
+            async (name, bytes) => {
+              const temp = join(this.root, randomUUID() + ".media");
+              try {
+                await writeFile(temp, bytes, { mode: 0o600, flag: "wx" });
+                return await stageAttachment(
+                  machine,
+                  project.id,
+                  file.id,
+                  file.id + "-" + name,
+                  temp,
+                  deadline,
+                );
+              } finally {
+                await unlink(temp).catch(() => {});
+              }
+            },
+          );
+          if (preview.notes.length) reference.media = preview.notes;
+          input.push(...preview.inputs);
         }
       }
       if (references.length)

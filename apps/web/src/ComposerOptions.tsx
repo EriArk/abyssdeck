@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, messageOf } from "./api";
+import { Icon } from "./icons";
 import type { Capabilities, TurnSettings } from "./types";
 
 const efforts: Record<string, string> = {
@@ -11,6 +12,7 @@ const efforts: Record<string, string> = {
   xhigh: "Очень высокое",
   max: "Максимум",
   ultra: "Ультра",
+  persistent: "Длительное",
 };
 const cache = new Map<string, Capabilities>();
 const reads = new Map<string, Promise<Capabilities>>();
@@ -175,6 +177,7 @@ export function ComposerOptions({
                 void change({
                   ...selection,
                   model: model.id,
+                  ...(selection.fast && !model.fastTier ? { fast: false } : {}),
                   effort: model.efforts.includes(selection.effort)
                     ? selection.effort
                     : model.defaultEffort,
@@ -219,12 +222,31 @@ export function ComposerOptions({
           >
             {model?.efforts.map((e) => (
               <option key={e} value={e}>
-                {efforts[e] ?? e}
+                {e === "persistent" ? "Длительное (Persistent)" : (efforts[e] ?? e)}
               </option>
             ))}
           </select>
         </div>
+        {(model?.fastTier || selection.fast) && (
+          <button
+            type="button"
+            className="icon-button composer-fast"
+            aria-label="Fast — ускорить ответы с повышенным расходом лимита"
+            title="Fast · повышенный расход лимита"
+            aria-pressed={!!selection.fast}
+            disabled={effortDisabled || saving}
+            onClick={() => void change({ ...selection, fast: !selection.fast })}
+          >
+            <Icon name="bolt" size={18} />
+          </button>
+        )}
       </div>
+      {(selection.fast || selection.effort === "persistent") && (
+        <div className="composer-mode-hint">
+          {selection.effort === "persistent" && "Persistent · задача может выполняться часами. "}
+          {selection.fast && "Fast · повышенный расход лимита."}
+        </div>
+      )}
       {selection.mode === "plan" && (
         <div className="composer-mode-hint">Планируем и уточняем задачу перед реализацией.</div>
       )}

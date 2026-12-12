@@ -221,6 +221,7 @@ export class QueueService {
       id,
       attachmentIds,
       model?.supportsImages ?? false,
+      model?.supportsAudio,
     );
     const pending: Submission = {
       id: clientId,

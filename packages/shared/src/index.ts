@@ -317,7 +317,9 @@ export class NotSubmittedError extends HubError {
 export const turnSettingsSchema = z
   .object({
     model: z.string().min(1).max(200),
-    effort: z.enum(["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"]),
+    // The native catalog defines the levels for each model. Sessions validates membership.
+    effort: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/),
+    fast: z.boolean().optional(),
     mode: z.enum(["default", "plan"]),
     access: z.enum(["workspace", "full"]).optional(),
   })
@@ -330,6 +332,8 @@ export interface ModelOption {
   efforts: TurnSettings["effort"][];
   defaultEffort: TurnSettings["effort"];
   supportsImages: boolean;
+  supportsAudio?: boolean;
+  fastTier?: string;
 }
 export interface Capabilities {
   accessModes?: ("workspace" | "full")[];

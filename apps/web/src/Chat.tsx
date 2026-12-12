@@ -352,6 +352,7 @@ export function Chat({
   const handoff = useWebHandoff(machineId, threadId);
   const queue = useMessageQueue(threadId);
   const options = useTurnSettings(projectId, threadId, state.thread.settings);
+  const mediaModel = options.caps?.models.find((m) => m.id === options.selection?.model);
   const attachments = useAttachments(threadId),
     fileInput = useRef<HTMLInputElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -1133,6 +1134,21 @@ export function Chat({
             disabled={busy || handoff.pending || queue.busy || attachments.busy}
             onRemove={(id) => void attachments.remove(id)}
           />
+          {attachments.files.some((f) =>
+            /\.(mp4|m4v|mov|webm|mkv|avi|mp3|m4a|wav|aac|ogg|opus|flac)$/i.test(f.name),
+          ) && (
+            <div className="composer-mode-hint">
+              {[
+                "Оригинал",
+                mediaModel?.supportsImages &&
+                  attachments.files.some((f) => /\.(mp4|m4v|mov|webm|mkv|avi)$/i.test(f.name)) &&
+                  "до 6 кадров",
+                mediaModel?.supportsAudio && "до 3 мин звука",
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            </div>
+          )}
           {(attachments.error || attachments.busy) && (
             <div className="composer-error" role="status">
               {attachments.busy ? attachments.progress || "Загружаем вложение…" : attachments.error}

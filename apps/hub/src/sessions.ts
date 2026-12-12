@@ -339,6 +339,7 @@ export class Sessions extends EventEmitter {
   private recovering = false;
   private threadRecoveryAttempts = new Map<string, number>();
   private recoveryAttempts = new Map<string, number>();
+  private linuxChecks = new Map<string, number>();
   constructor(
     readonly config: HubConfig,
     readonly store: Store,
@@ -1264,6 +1265,11 @@ export class Sessions extends EventEmitter {
         }),
     };
   }
+  async historySearchClient(projectId: string) {
+    const r = await this.runtime(projectId);
+    r.touched = Date.now();
+    return r.rpc;
+  }
   async capabilities(projectId: string): Promise<Capabilities> {
     const r = await this.runtime(projectId);
     r.touched = Date.now();
@@ -1293,6 +1299,14 @@ export class Sessions extends EventEmitter {
               turnSettingsSchema.shape.effort.safeParse(v).success,
           );
         const id = text(m.model, 200) || text(m.id, 200);
+        const fast = Array.isArray(m.serviceTiers)
+          ? m.serviceTiers.map(record).find((tier) => tier.id === "priority" || tier.id === "fast")
+          : undefined;
+        const fastTier = fast
+          ? text(fast.id)
+          : Array.isArray(m.additionalSpeedTiers) && m.additionalSpeedTiers.includes("fast")
+            ? "priority"
+            : undefined;
         if (id && efforts.length && !models.some((v) => v.id === id))
           models.push({
             id,
@@ -1303,6 +1317,10 @@ export class Sessions extends EventEmitter {
               ? (m.defaultReasoningEffort as TurnSettings["effort"])
               : (efforts[0] ?? "medium"),
             supportsImages: Array.isArray(m.inputModalities) && m.inputModalities.includes("image"),
+            ...(Array.isArray(m.inputModalities) && m.inputModalities.includes("audio")
+              ? { supportsAudio: true }
+              : {}),
+            ...(fastTier ? { fastTier } : {}),
           });
       }
       cursor = result.nextCursor;
@@ -1350,7 +1368,12 @@ export class Sessions extends EventEmitter {
       warnings,
       models,
       modes: [...new Set(modes)],
-      defaults: { model: model.id, effort, mode: "default" },
+      defaults: {
+        model: model.id,
+        effort,
+        mode: "default",
+        ...(model.fastTier && config.service_tier === model.fastTier ? { fast: true } : {}),
+      },
     };
     r.capabilitiesProject = projectId;
     r.capabilitiesAt = Date.now();
@@ -1364,6 +1387,12 @@ export class Sessions extends EventEmitter {
       model = caps.models.find((m) => m.id === value.model);
     if (!model)
       throw new HubError(400, "MODEL_UNAVAILABLE", "Эта модель недоступна. Обнови список моделей");
+    if (value.fast && !model.fastTier)
+      throw new HubError(
+        400,
+        "FAST_UNAVAILABLE",
+        "Эта модель не поддерживает Fast. Обнови список моделей.",
+      );
     if (!model.efforts.includes(value.effort))
       throw new HubError(
         400,
@@ -1402,20 +1431,24 @@ export class Sessions extends EventEmitter {
         );
     }
     return this.locked(thread.projectId, async () => {
-      await this.validateSettings(thread.projectId, value);
+      const model = await this.validateSettings(thread.projectId, value);
       const r = await this.runtime(thread.projectId);
       const previous =
         this.store.threadSettings(id) ?? (await this.capabilities(thread.projectId)).defaults;
       const changingTurn =
         previous.model !== value.model ||
         previous.effort !== value.effort ||
-        previous.mode !== value.mode;
+        previous.mode !== value.mode ||
+        previous.fast !== value.fast;
       if (r.loaded.has(id) && (changingAccess || changingTurn))
         await r.rpc.request("thread/settings/update", {
           threadId: thread.codexThreadId,
           ...(changingAccess ? turnAccess(value.access) : {}),
           model: value.model,
           effort: value.effort,
+          ...(value.fast !== undefined || previous.fast
+            ? { serviceTier: value.fast ? model.fastTier : null }
+            : {}),
           ...(r.nativeModes
             ? {
                 collaborationMode: {
@@ -1797,6 +1830,7 @@ export class Sessions extends EventEmitter {
           id,
           attachmentIds,
           model.supportsImages,
+          model.supportsAudio,
         );
         try {
           this.assertWritable(t.projectId);
@@ -1852,6 +1886,9 @@ export class Sessions extends EventEmitter {
               : turnAccess(selection.access)),
             model: selection.model,
             effort: selection.effort,
+            ...(selection.fast !== undefined
+              ? { serviceTier: selection.fast ? model.fastTier : null }
+              : {}),
             ...(r.nativeModes
               ? {
                   collaborationMode: {
@@ -2230,6 +2267,7 @@ export class Sessions extends EventEmitter {
       const turn = record(p.turn),
         id = text(turn.id),
         status = text(turn.status);
+      this.linuxChecks.delete(t.id + ":" + id);
       r.active.delete(t.id);
       this.nativeWork.finish(t.id, id);
       for (const key of this.summaries.keys())
@@ -2469,6 +2507,99 @@ export class Sessions extends EventEmitter {
       );
     }
   }
+  // A missed completion does not close a healthy socket. Reconcile the exact
+  // turn even when the previous connection still considers it subscribed.
+  private async reconcileLinux(r: Runtime, thread: ThreadRecord) {
+    const turnId = thread.activeTurnId;
+    if (!turnId || thread.historyMode === "saved" || thread.activitySource !== "hub") return;
+    const key = thread.id + ":" + turnId;
+    const subscribed =
+      r.loaded.has(thread.id) && r.active.has(thread.id) && thread.status !== "unknown";
+    if (subscribed && Date.now() < (this.linuxChecks.get(key) ?? 0)) return;
+    await this.verifyThreadRoot(thread);
+    const latest = await r.rpc.request("thread/turns/list", {
+      threadId: thread.codexThreadId,
+      limit: 1,
+      itemsView: "notLoaded",
+      sortDirection: "desc",
+    });
+    const turn = record(Array.isArray(latest.data) ? latest.data[0] : undefined);
+    const current = (requireConnection = true) => {
+      const live = this.store.thread(thread.id);
+      return (
+        (!requireConnection || !r.rpc.closed) &&
+        live.activeTurnId === turnId &&
+        live.codexThreadId === thread.codexThreadId &&
+        live.activitySource === "hub" &&
+        live.historyMode !== "saved" &&
+        !live.archived
+      );
+    };
+    if (!current() || turn.id !== turnId) return;
+    if (turn.status === "inProgress") {
+      if (subscribed) {
+        this.linuxChecks.set(key, Date.now() + 60000);
+        return;
+      }
+      // Restore the subscription before reading tool output. A multi-hour turn
+      // can exceed the message size or page budget of a history request.
+      if (!(await this.linuxLiveTurn(r, thread)) || !current()) return;
+      const attached = await r.rpc.request("thread/resume", {
+        threadId: thread.codexThreadId,
+        excludeTurns: true,
+      });
+      if (record(attached.thread).id !== thread.codexThreadId || !current()) return;
+      const proof = await this.linuxLiveTurn(r, thread);
+      if (!current() || !proof) return;
+      r.loaded.add(thread.id);
+      r.active.add(thread.id);
+      const status = this.pending(thread.id).length
+        ? "waiting_approval"
+        : this.liveLinuxStatus(proof);
+      this.store.setStatus(thread.id, status, turnId);
+      this.emitEvent(
+        thread.id,
+        "session.state",
+        { status, activeTurnId: turnId, activitySource: "hub" },
+        turnId,
+      );
+      this.linuxChecks.set(key, Date.now() + 60000);
+      this.catalog.invalidate(thread.id);
+      return;
+    }
+    if (!["completed", "interrupted", "failed"].includes(text(turn.status))) return;
+    // Recover the end first. The history reader fetches older pages on demand.
+    // Failure to project an oversized tool item cannot invalidate a known outcome.
+    try {
+      const tail = await r.rpc.request("thread/items/list", {
+        threadId: thread.codexThreadId,
+        turnId,
+        sortDirection: "desc",
+        limit: 20,
+      });
+      if (current() && Array.isArray(tail.data)) {
+        for (const entry of tail.data.slice().reverse()) {
+          const item = record(record(entry).item ?? entry);
+          if (
+            item.type === "agentMessage" &&
+            this.store.db
+              .prepare(
+                "SELECT 1 FROM messages WHERE threadId=? AND turnId=? AND id=? AND text=? AND phase=?",
+              )
+              .get(thread.id, turnId, text(item.id), publicText(item.text), text(item.phase))
+          )
+            continue;
+          this.notification(r, "item/completed", { threadId: thread.codexThreadId, turnId, item });
+        }
+      }
+    } finally {
+      if (current(false)) {
+        this.authorizeInspection();
+        this.notification(r, "turn/completed", { threadId: thread.codexThreadId, turn });
+      }
+    }
+  }
+
   /** Reattach exact runtimes and import canonical output; never resubmit work. */
   async recoverPersistent(): Promise<void> {
     if (this.closing || this.recovering) return;
@@ -2483,7 +2614,8 @@ export class Sessions extends EventEmitter {
             .get(machine.id)
         )
           continue;
-        if ((this.recoveryAttempts.get(machine.id) ?? 0) >= 3) continue;
+        const linux = this.persistentLinux(machine.id);
+        if (!linux && (this.recoveryAttempts.get(machine.id) ?? 0) >= 3) continue;
         const projects = this.catalog.projects().filter((p) => p.machineId === machine.id);
         const threads = projects
           .flatMap((p) => this.store.threads(p.id))
@@ -2503,6 +2635,11 @@ export class Sessions extends EventEmitter {
         try {
           const r = await this.runtime(threads[0]!.projectId);
           for (const thread of threads) {
+            if (linux) {
+              // Network outages can outlast three polling intervals.
+              await this.reconcileLinux(r, thread).catch(() => {});
+              continue;
+            }
             if (r.loaded.has(thread.id) && thread.status !== "unknown") continue;
             const recoveryKey = thread.id + ":" + thread.activeTurnId;
             if ((this.threadRecoveryAttempts.get(recoveryKey) ?? 0) >= 3) continue;
@@ -2555,37 +2692,12 @@ export class Sessions extends EventEmitter {
               this.threadRecoveryAttempts.delete(recoveryKey);
               if (this.store.thread(thread.id).activeTurnId !== thread.activeTurnId) continue;
               if (exact.status === "inProgress") {
-                let live = false;
-                if (this.persistentLinux(machine.id)) {
-                  // A Hub restart loses the native event subscription, not the
-                  // already-running Linux turn. Reattach only our exact live
-                  // turn on this dedicated socket; no settings/input overrides.
-                  const proof = await this.linuxLiveTurn(r, thread);
-                  if (proof) {
-                    const attached = await r.rpc.request("thread/resume", {
-                      threadId: thread.codexThreadId,
-                      excludeTurns: true,
-                    });
-                    if (record(attached.thread).id !== thread.codexThreadId)
-                      throw new Error("Linux subscription identity mismatch");
-                    // Completion may arrive while the subscription is installed.
-                    if (this.store.thread(thread.id).activeTurnId !== thread.activeTurnId) continue;
-                    live = !!(await this.linuxLiveTurn(r, thread));
-                    if (!live) {
-                      this.catalog.invalidate(thread.id);
-                      await this.inspect(thread.id);
-                      this.threadRecoveryAttempts.delete(recoveryKey);
-                      continue;
-                    }
-                  }
-                } else {
-                  const proof = await r.rpc.inspectCompanion(() => this.authorizeInspection());
-                  live =
-                    proof.protocol === 2 &&
-                    proof.runtimeId === r.binding?.binding &&
-                    proof.instanceId === r.instanceId &&
-                    record(proof.turns)[thread.codexThreadId] === exact.id;
-                }
+                const proof = await r.rpc.inspectCompanion(() => this.authorizeInspection());
+                const live =
+                  proof.protocol === 2 &&
+                  proof.runtimeId === r.binding?.binding &&
+                  proof.instanceId === r.instanceId &&
+                  record(proof.turns)[thread.codexThreadId] === exact.id;
                 if (!live) {
                   r.loaded.delete(thread.id);
                   this.threadRecoveryAttempts.set(recoveryKey, 3);

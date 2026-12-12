@@ -12,7 +12,7 @@ export type SearchRequest = {
 };
 type Page = {
   revision?: string;
-  items: { target: NotebookLink; snippet: string }[];
+  items: { target: NotebookLink; snippet: string; archive?: boolean; native?: boolean }[];
   nextOffset: number | null;
   coverage: string;
   scanned: number;
@@ -35,6 +35,8 @@ export function ContentSearch({
     [result, setResult] = useState<Page | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const [native, setNative] = useState<Page["items"]>([]);
+  const [nativeStatus, setNativeStatus] = useState("");
   const dialog = useRef<HTMLDialogElement>(null),
     pending = useRef<AbortController | null>(null),
     last = useRef("");
@@ -43,6 +45,8 @@ export function ContentSearch({
     setBusy(false);
     setError("");
     setResult(null);
+    setNative([]);
+    setNativeStatus("");
   };
   useEffect(() => {
     const focus = document.activeElement as HTMLElement | null;
@@ -70,6 +74,37 @@ export function ContentSearch({
     if (scope === "chat" && request.threadId) params.set("threadId", request.threadId);
     if (scope === "project" && request.projectId) params.set("projectId", request.projectId);
     if (more && result?.revision) params.set("revision", result.revision);
+    const readNative = async () => {
+      if (more || request.client !== "codex" || !["all", "messages"].includes(kind)) return;
+      setNative([]);
+      setNativeStatus("");
+      let complete = false;
+      const partial = "Поиск на компьютере доступен частично. Можно искать в сохранённой истории.";
+      try {
+        await api<void>("/workspace/search/native?" + params, {
+          signal: controller.signal,
+          onRecord: (raw) => {
+            if (controller.signal.aborted) return;
+            const hit = raw as Page["items"][number] & {
+              unavailable?: boolean;
+              done?: boolean;
+              truncated?: boolean;
+            };
+            if (hit.unavailable) setNativeStatus(partial);
+            if (hit.done) {
+              complete = true;
+              if (hit.truncated)
+                setNativeStatus("Показана часть истории на компьютере. Уточни запрос.");
+            }
+            if (hit.target?.threadId) setNative((old) => [...old, { ...hit, native: true }]);
+          },
+        });
+      } catch {
+        /* Keep the server results available when the computer is offline. */
+      }
+      if (!complete && !controller.signal.aborted) setNativeStatus(partial);
+    };
+    const live = readNative();
     try {
       const page = await api<Page>("/workspace/search?" + params, { signal: controller.signal });
       if (!controller.signal.aborted) {
@@ -103,6 +138,7 @@ export function ContentSearch({
       }
       if (!controller.signal.aborted) setError(messageOf(e));
     } finally {
+      await live;
       if (!controller.signal.aborted) setBusy(false);
     }
   };
@@ -110,6 +146,21 @@ export function ContentSearch({
   useEffect(() => {
     if ((request.query?.trim().length ?? 0) >= 2) void search();
   }, []);
+  const saved = result?.items ?? [];
+  const combined = [
+    ...native.filter(
+      (hit) =>
+        !saved.some(
+          (entry) =>
+            entry.target.kind === "thread" &&
+            entry.target.threadId === hit.target.threadId &&
+            (hit.target.messageId
+              ? entry.target.messageId === hit.target.messageId
+              : entry.snippet.includes(hit.snippet)),
+        ),
+    ),
+    ...saved,
+  ];
   const labels = {
     note: "Заметка",
     task: "Задача",
@@ -184,20 +235,37 @@ export function ContentSearch({
           </button>
         </form>
         {error && <p role="alert">{error}</p>}
-        {busy && <p role="status">Ищем…</p>}
-        {result && (
+        {busy && (
+          <p role="status">
+            Ищем…{" "}
+            <button
+              className="text-button"
+              type="button"
+              onClick={() => {
+                pending.current?.abort();
+                setBusy(false);
+                setNativeStatus("Поиск остановлен.");
+              }}
+            >
+              Остановить
+            </button>
+          </p>
+        )}
+        {nativeStatus && <p className="muted">{nativeStatus}</p>}
+        {(result || combined.length > 0) && (
           <>
             <details className="content-search-coverage">
-              <summary>Найдено: {result.items.length} · Область поиска</summary>
-              <p>{result.coverage}</p>
-              <small>Проверено элементов: {result.scanned}</small>
+              <summary>Найдено: {combined.length} · Область поиска</summary>
+              {result && <p>{result.coverage}</p>}
+              {native.length > 0 && <p>Совпадения в локальной истории Codex на компьютере</p>}
+              {result && <small>Проверено на сервере: {result.scanned}</small>}
             </details>
-            {!result.items.length && !busy && <p>В проверенной части совпадений нет.</p>}
-            {result.items.map((item) => (
+            {!combined.length && !busy && <p>В проверенной части совпадений нет.</p>}
+            {combined.map((item) => (
               <button
                 type="button"
                 className="content-search-result secondary"
-                key={JSON.stringify(item.target)}
+                key={JSON.stringify([item.native, item.target])}
                 onClick={() => {
                   onClose();
                   onTarget(item.target);
@@ -205,13 +273,19 @@ export function ContentSearch({
               >
                 <small>
                   {labels[item.target.kind as keyof typeof labels] ?? "Источник"} ·{" "}
-                  {item.target.client === "gpt" ? "GPT" : "Codex"}
+                  {item.archive
+                    ? "Серверный архив · только чтение"
+                    : item.native
+                      ? "Codex · на компьютере"
+                      : item.target.client === "gpt"
+                        ? "GPT"
+                        : "Codex"}
                 </small>
                 <strong>{item.target.title}</strong>
                 {item.snippet.trim() !== item.target.title && <span>{item.snippet}</span>}
               </button>
             ))}
-            {result.nextOffset !== null && result.items.length < 200 && (
+            {result && result.nextOffset !== null && result.items.length < 200 && (
               <button
                 type="button"
                 className="secondary"
@@ -221,7 +295,7 @@ export function ContentSearch({
                 Искать дальше
               </button>
             )}
-            {result.nextOffset !== null && result.items.length >= 200 && (
+            {result && result.nextOffset !== null && result.items.length >= 200 && (
               <p>Показано 200 совпадений. Уточни запрос или выбери проект.</p>
             )}
           </>

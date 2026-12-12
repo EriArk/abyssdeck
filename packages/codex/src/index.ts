@@ -97,10 +97,55 @@ export class CodexClient extends EventEmitter {
   request(method: string, params: RecordValue): Promise<RecordValue> {
     return this.authorizedRequest(method, params, this.authorize);
   }
+  async searchThreads(
+    params: RecordValue,
+    signal: AbortSignal,
+    receive: (data: unknown[]) => void,
+  ) {
+    signal.throwIfAborted();
+    let requestId: number | undefined;
+    const partial = (method: string, message: RecordValue) => {
+      if (
+        method === "thread/search/partial" &&
+        requestId !== undefined &&
+        message.requestId === requestId &&
+        Array.isArray(message.data) &&
+        !signal.aborted
+      )
+        receive(message.data);
+    };
+    const cancel = () => {
+      if (requestId === undefined) return;
+      const entry = this.pending.get(requestId);
+      if (!entry) return;
+      this.pending.delete(requestId);
+      clearTimeout(entry.timer);
+      entry.reject(signal.reason);
+      void this.request("thread/search/stream/cancel", { requestId }).catch(() => {});
+    };
+    this.on("notification", partial);
+    signal.addEventListener("abort", cancel, { once: true });
+    try {
+      const result = await this.authorizedRequest(
+        "thread/search/stream",
+        params,
+        this.authorize,
+        (id) => {
+          requestId = id;
+        },
+      );
+      if (!signal.aborted && Array.isArray(result.data)) receive(result.data);
+      return result;
+    } finally {
+      this.off("notification", partial);
+      signal.removeEventListener("abort", cancel);
+    }
+  }
   private authorizedRequest(
     method: string,
     params: RecordValue,
     authorize: () => void,
+    assigned?: (id: number) => void,
   ): Promise<RecordValue> {
     try {
       authorize();
@@ -122,6 +167,7 @@ export class CodexClient extends EventEmitter {
         );
       }, this.timeoutMs);
       this.pending.set(id, { resolve, reject, timer });
+      assigned?.(id);
       this.write({ id, method, params });
     });
   }

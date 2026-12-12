@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 
 const paths: Record<string, string[]> = {
+  bolt: ["M14 2 4 14h7l-1 8 10-12h-7z"],
   circle: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z"],
   minimize: ["M4 4l6 6M10 4v6H4M20 20l-6-6M14 20v-6h6"],
   layers: ["m12 3 10 6-10 6L2 9l10-6ZM2 13l10 6 10-6M2 17l10 6 10-6"],

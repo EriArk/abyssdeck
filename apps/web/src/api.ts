@@ -27,6 +27,7 @@ type ApiOptions = {
   raw?: Blob;
   timeoutMs?: number;
   fileCapability?: string;
+  onRecord?: (value: unknown) => void;
 };
 export async function api<T>(path: string, options: ApiOptions = {}): Promise<T> {
   const controller = new AbortController();
@@ -139,6 +140,30 @@ async function request<T>(path: string, options: ApiOptions = {}): Promise<T> {
   }
   if (response.ok && (path === "/auth/logout" || path === "/auth/logout-all"))
     if (typeof window !== "undefined") window.dispatchEvent(new Event("private-session-ended"));
+  if (
+    response.ok &&
+    options.onRecord &&
+    response.body &&
+    response.headers.get("content-type")?.startsWith("application/x-ndjson")
+  ) {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    try {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (requestSession !== sessionRevision || options.signal?.aborted) break;
+        buffer += decoder.decode(value, { stream: !done });
+        const lines = buffer.split("\n");
+        buffer = lines.pop() ?? "";
+        for (const line of lines) if (line) options.onRecord(JSON.parse(line));
+        if (done) break;
+      }
+      return undefined as T;
+    } finally {
+      await reader.cancel().catch(() => {});
+    }
+  }
   let value: { error?: { code?: string; message?: string } };
   try {
     value = await response.json();

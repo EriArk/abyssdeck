@@ -45,6 +45,20 @@
 .composer-option:has(select:disabled) {
   opacity: 0.55;
 }
+.composer-fast[aria-pressed="true"] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.composer-fast[aria-pressed="true"] svg {
+  fill: currentColor;
+}
+.composer-options:has(.composer-fast) {
+  gap: 1px;
+}
+.composer-options:has(.composer-fast) .composer-option {
+  padding-inline: 2px;
+  gap: 3px;
+}
 .composer-option.mode-option {
   flex: 0.72;
   font-weight: 600;

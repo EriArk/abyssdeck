@@ -1,8 +1,10 @@
+import { PassThrough } from "node:stream";
 import { HubError, type NotebookLink } from "@codex-web/shared";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { GptService } from "./gpt.js";
 import type { Sessions } from "./sessions.js";
+import { visibleCodexThreadSql } from "./thread-visibility.js";
 
 const normalized = (text: string) => text.normalize("NFKC").toLocaleLowerCase("ru");
 export function searchSnippet(text: string, query: string) {
@@ -14,6 +16,36 @@ export function searchSnippet(text: string, query: string) {
   );
 }
 export function registerContentSearch(app: FastifyInstance, sessions: Sessions, gpt: GptService) {
+  app.get("/api/workspace/search/native", async (req, reply) => {
+    const scope = z
+      .string()
+      .regex(/^[a-zA-Z0-9_-]{1,100}$/)
+      .optional();
+    const query = z
+      .object({ q: z.string().trim().min(2).max(120), projectId: scope, threadId: scope })
+      .parse(req.query);
+    const stream = new PassThrough();
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 24000);
+    reply.raw.once("close", () => controller.abort());
+    const send = (value: unknown) => {
+      if (!stream.destroyed && !controller.signal.aborted)
+        stream.write(JSON.stringify(value) + "\n");
+    };
+    void searchNative(sessions, query, controller.signal, send)
+      .then((truncated) => send({ done: true, truncated }))
+      .catch(() => send({ unavailable: true }))
+      .finally(() => {
+        clearTimeout(timeout);
+        stream.end();
+      });
+    return reply
+      .type("application/x-ndjson")
+      .header("X-Content-Type-Options", "nosniff")
+      .header("X-Accel-Buffering", "no")
+      .header("Cache-Control", "no-store, no-transform")
+      .send(stream);
+  });
   app.get("/api/workspace/search", async (req) => {
     const q = z
       .object({
@@ -138,6 +170,10 @@ export function registerContentSearch(app: FastifyInstance, sessions: Sessions, 
           ...(row.messageId ? { messageId: row.messageId } : {}),
           availability: "unknown",
         },
+        ...(row.kind === "thread" &&
+        sessions.store.thread(String(row.threadId)).historyMode === "saved"
+          ? { archive: true }
+          : {}),
         snippet,
       });
       if (items.length >= q.limit) break;
@@ -151,4 +187,156 @@ export function registerContentSearch(app: FastifyInstance, sessions: Sessions, 
         : `${q.projectId ? "Только выбранный проект. " : ""}Заметки, задачи, планы, отчёты, сохранённые сообщения и названия файлов/изображений Results Codex. История GPT ищется в выбранном чате.`,
     };
   });
+}
+
+const hitSchema = z.object({
+  thread: z.object({
+    id: z.string(),
+    cwd: z.string(),
+    ephemeral: z.boolean().optional(),
+    parentThreadId: z.string().nullish(),
+  }),
+  snippet: z.string(),
+});
+const matchSchema = z.object({
+  turnId: z.string().min(1),
+  itemId: z.string().min(1),
+  snippet: z.string(),
+});
+
+// Search can read existing, visible account threads only. A native hit never
+// imports a new project, acquires a writer, or rebinds a saved archive.
+async function searchNative(
+  sessions: Sessions,
+  query: { q: string; projectId?: string; threadId?: string },
+  signal: AbortSignal,
+  send: (item: unknown) => void,
+) {
+  const visible = sessions.store.db.prepare(
+    `SELECT t.id FROM threads t WHERE t.codexThreadId=? AND t.diagnostic=0
+      AND COALESCE(t.historyMode,'') <> 'saved' AND ${visibleCodexThreadSql}`,
+  );
+  const selected = query.threadId ? sessions.thread(query.threadId) : undefined;
+  if (selected && !visible.get(selected.codexThreadId)) return false;
+  const projects = sessions.catalog
+    .projects()
+    .filter(
+      (p) =>
+        p.enabled &&
+        (!selected || p.id === selected.projectId) &&
+        (!query.projectId || p.id === query.projectId) &&
+        !sessions.catalog.isServerArchived(p),
+    );
+  const machines = new Map(projects.map((p) => [p.machineId, p.id]));
+  let count = 0,
+    limited = false,
+    unavailable = false;
+  const seen = new Set<string>();
+  for (const [machineId, projectId] of machines) {
+    signal.throwIfAborted();
+    try {
+      const machine = sessions.catalog.machine(machineId);
+      const rpc = await sessions.historySearchClient(projectId);
+      const allowed = (nativeId: string, cwd?: string) => {
+        sessions.authorizeInspection();
+        const row = visible.get(nativeId);
+        if (!row) return;
+        const thread = sessions.thread(String(row.id));
+        const project = projects.find(
+          (p) => p.id === thread.projectId && p.machineId === machineId,
+        );
+        if (
+          !project ||
+          (selected && thread.id !== selected.id) ||
+          (cwd &&
+            sessions.catalog.pathKey(machine, sessions.catalog.absolute(machine, cwd)) !==
+              sessions.catalog.pathKey(
+                machine,
+                thread.workingDirectory || project.workingDirectory,
+              ))
+        )
+          return;
+        return {
+          client: "codex",
+          kind: "thread",
+          projectId: thread.projectId,
+          threadId: thread.id,
+          id: thread.id,
+          title: thread.title,
+          availability: "unknown",
+        } satisfies NotebookLink;
+      };
+      if (selected) {
+        if (!allowed(selected.codexThreadId)) continue;
+        const result = await rpc.request("thread/searchOccurrences", {
+          threadId: selected.codexThreadId,
+          searchTerm: query.q,
+          limit: 80,
+        });
+        signal.throwIfAborted();
+        const target = allowed(selected.codexThreadId);
+        if (target && Array.isArray(result.data)) {
+          for (const entry of result.data) {
+            const parsed = matchSchema.safeParse(entry);
+            if (!parsed.success || seen.has(parsed.data.itemId)) continue;
+            const { turnId, itemId, snippet } = parsed.data;
+            seen.add(itemId);
+            send({
+              target: { ...target, turnId, messageId: itemId },
+              snippet: snippet.slice(0, 480),
+            });
+          }
+        }
+        return Boolean(result.nextCursor);
+      }
+      const receive = (data: unknown[]) => {
+        for (const entry of data) {
+          if (signal.aborted || count >= 80) {
+            limited = true;
+            break;
+          }
+          const hit = hitSchema.safeParse(entry);
+          if (!hit.success) continue;
+          const { thread, snippet } = hit.data;
+          if (!thread.cwd || thread.ephemeral || thread.parentThreadId || seen.has(thread.id))
+            continue;
+          // EventEmitter invokes partial callbacks outside the request promise.
+          try {
+            const target = allowed(thread.id, thread.cwd);
+            if (!target) continue;
+            seen.add(thread.id);
+            count++;
+            send({ target, snippet: snippet.slice(0, 480) });
+          } catch {
+            unavailable = true;
+          }
+        }
+      };
+      let cursor: unknown;
+      for (let page = 0; page < 4; page++) {
+        signal.throwIfAborted();
+        const params = {
+          searchTerm: query.q,
+          currentAccountOnly: true,
+          archived: false,
+          limit: 40,
+          ...(cursor ? { cursor } : {}),
+        };
+        const result = await rpc.searchThreads(params, signal, receive).catch(async (error) => {
+          if (!(error instanceof HubError) || error.code !== "CODEX_METHOD_UNSUPPORTED")
+            throw error;
+          const fallback = await rpc.request("thread/search", params);
+          if (Array.isArray(fallback.data)) receive(fallback.data);
+          return fallback;
+        });
+        cursor = result.nextCursor;
+        if (!cursor || count >= 80) break;
+      }
+      limited ||= !!cursor;
+    } catch {
+      unavailable = true;
+    }
+  }
+  if (unavailable) send({ unavailable: true });
+  return limited;
 }

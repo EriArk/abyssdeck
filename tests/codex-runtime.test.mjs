@@ -585,6 +585,36 @@ for (const value of [
   });
 }
 
+test("Linux reconciles a missed completion on an open socket despite an oversized history page", async (t) => {
+  const f = await linuxRecoveryFixture(t);
+  await f.sessions.recoverPersistent();
+  assert(f.runtime.active.has(f.thread.id));
+  f.sessions.linuxChecks.clear();
+  f.rpc.request = async (method) => {
+    if (method === "thread/turns/list")
+      return { data: [{ id: "offline-turn", status: "completed" }] };
+    if (method === "thread/items/list") throw Error("oversized");
+    assert.fail("unexpected call " + method);
+  };
+  await f.sessions.recoverPersistent();
+  assert.equal(f.store.thread(f.thread.id).status, "completed");
+  assert(!f.runtime.active.has(f.thread.id));
+});
+
+test("Linux resumes after prolonged loss without replaying an instruction", async (t) => {
+  const f = await linuxRecoveryFixture(t);
+  const request = f.rpc.request;
+  f.rpc.request = async () => {
+    throw Error("offline");
+  };
+  for (let i = 0; i < 5; i++) await f.sessions.recoverPersistent();
+  f.rpc.request = request;
+  await f.sessions.recoverPersistent();
+  assert.equal(f.store.thread(f.thread.id).status, "running");
+  assert.equal(f.calls.filter((c) => c.method === "thread/resume").length, 1);
+  assert(!f.calls.some((c) => c.method === "turn/start"));
+});
+
 test("Linux engine replacement admission requires exact live proof and authority", async (t) => {
   const f = await linuxRecoveryFixture(t);
   assert((await f.sessions.persistentThreadIds()).has(f.thread.id));

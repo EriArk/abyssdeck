@@ -666,7 +666,29 @@ export async function createApp(
     const query = z.object({ turnId: idSchema.optional() }).strict().parse(req.query);
     const turnId = query.turnId ?? thread.activeTurnId;
     const work = sessions.nativeWork.snapshot(id, turnId);
-    return { ...store.progressDetails(id, turnId || work.turnId), ...work };
+    const timing =
+      turnId && turnId === thread.activeTurnId
+        ? store.db
+            .prepare(
+              `SELECT createdAt FROM events WHERE threadId=? AND turnId=?
+       AND type IN ('turn.started','turn.progress','activity.summary','activity.command','activity.tool','assistant.delta','assistant.completed','approval.requested')
+       ORDER BY seq DESC LIMIT 1`,
+            )
+            .get(id, turnId)
+        : undefined;
+    return {
+      ...store.progressDetails(id, turnId || work.turnId),
+      ...work,
+      ...(timing && thread.activityAt
+        ? {
+            timing: {
+              startedAt: thread.activityAt,
+              lastActivityAt: timing.createdAt,
+              now: Date.now(),
+            },
+          }
+        : {}),
+    };
   });
   app.get("/api/threads/:id/context", async (req) => {
     const id = paramId(req);
