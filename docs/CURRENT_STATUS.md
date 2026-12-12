@@ -1,4 +1,36 @@
-# Текущий статус — 4 декабря 2026
+# Текущий статус — 12 декабря 2026
+
+## Astra and Linux continuity (2026-12-12)
+
+The Linux Codex service runs 0.177.3. Hub, engine and the published web
+release run `ff46d903` with schema 31. The production model list for the
+same account returned GPT-6.3-Astra, Persistent, priority speed and audio.
+The guarded upgrade ran without force. Its HDD checkpoint passed the
+restore rehearsal. The gateway was unavailable for 20 min 50 s. The Linux
+process kept running and the same Hub-owned turn received new command,
+progress and assistant events after publication.
+
+- Reasoning levels, Fast and audio follow the selected model's catalog
+  capabilities. Fast changes the service tier and can consume more quota.
+  Expand «Ход работы» to see elapsed time and the last recorded action.
+- Linux checks a small native turn summary independently of large output.
+  Restoring the subscription requires the live binding and exact active turn.
+  Recovery never resubmits a prompt.
+- Under «Поиск и команды», choose «Поиск по содержимому» to search the
+  current chat, a project or all visible conversations. Native results can
+  arrive incrementally. Saved server history remains available separately
+  if the PC is offline. Archive hits stay read-only.
+- Originals are retained with the attachment. For supported media, FFmpeg
+  prepares up to six frames in one sheet and up to 180 seconds of mono audio
+  from the beginning for compatible models. Preview generation is bounded and
+  can fail. Frame sampling does not provide continuous native video input.
+
+Chromium and WebKit exercised model switches, persisted settings, streaming
+search, cancellation and widths of 320, 393 and 1280 CSS pixels. An isolated
+Astra turn identified a green video and a tone across a transport disconnect.
+Native search found that thread and a matching message. The checks covered
+a short Persistent turn and simulated network loss. Physical iPhone acceptance
+and a multi-hour Persistent run remain untested.
 
 ## Attachment cleanup under quota pressure (2026-12-04)
 
