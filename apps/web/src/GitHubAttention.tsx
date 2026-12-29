@@ -219,14 +219,16 @@ export function GitHubAttention({
           className="icon-button"
           type="button"
           aria-label="Обновить события GitHub"
-          title="Обновить события GitHub"
+          title={busy ? "Проверяю события GitHub…" : "Обновить события GitHub"}
+          aria-busy={busy}
           disabled={busy}
           onClick={() => setRefresh((v) => v + 1)}
         >
-          <Icon name="refresh" />
+          {busy ? <span className="spinner" aria-hidden="true" /> : <Icon name="refresh" />}
         </button>
       </div>
-      {busy && <small role="status">Проверяю события GitHub…</small>}
+      {/* Keep cached cards at the same offset during a background refresh. */}
+      {busy && !notices.length && <small role="status">Проверяю события GitHub…</small>}
       {error && <p role="status">{error}</p>}
       {!busy && !error && !notices.length && (
         <div className="github-attention-empty" role="status">

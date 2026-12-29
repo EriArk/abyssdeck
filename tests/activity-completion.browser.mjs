@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -46,6 +47,10 @@ try {
     page = await context.newPage(),
     errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  // Match the authenticated HTTPS app and the exact bytes of the shared file.
+  const material = "# Точный опубликованный материал";
+  const bytes = Buffer.byteLength(material);
+  const sha256 = createHash("sha256").update(material).digest("hex");
   let local = [
     {
       id: "result:grant",
@@ -58,8 +63,8 @@ try {
         snapshotId: "snap",
         title: "План разработки.md",
         mime: "text/markdown",
-        bytes: 38,
-        sha256: "a".repeat(64),
+        bytes,
+        sha256,
         createdAt: Date.now(),
         revoked: false,
       },
@@ -106,7 +111,7 @@ try {
       ],
     },
   };
-  await context.route("http://activity.test/**", async (route) => {
+  await context.route("https://activity.test/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path === "/")
       return route.fulfill({
@@ -198,18 +203,19 @@ try {
           id: "snap",
           title: "План разработки.md",
           mime: "text/markdown",
-          bytes: 38,
-          sha256: "a".repeat(64),
+          bytes,
+          sha256,
         },
       });
     if (path === "/api/team/result-shares/11111111-1111-4111-8111-111111111111/content")
       return route.fulfill({
         contentType: "text/markdown",
-        body: "# Точный опубликованный материал",
+        body: material,
       });
     return route.fulfill({ json: {} });
   });
-  await page.goto("http://activity.test/");
+  await page.goto("https://activity.test/");
+  assert.equal(await page.evaluate(() => window.isSecureContext && !!crypto.subtle), true);
   const win = page.locator("dialog.space-dialog").first(),
     feed = win.locator(".activity-feed");
   await expect(
@@ -331,6 +337,15 @@ try {
   });
   const noticeTop = await noticeScroller.evaluate((e) => e.scrollTop);
   assert(noticeTop > 100);
+  const cardOffset = () =>
+    win
+      .locator(".github-attention .space-card")
+      .nth(4)
+      .evaluate((card) => {
+        const viewport = card.closest(".space-dialog-body");
+        return card.getBoundingClientRect().top - viewport.getBoundingClientRect().top;
+      });
+  const previousOffset = await cardOffset();
   await win.getByRole("button", { name: "Лента", exact: true }).click();
   githubHold = true;
   releaseGithub = null;
@@ -338,10 +353,16 @@ try {
   await expect.poll(() => !!releaseGithub).toBe(true);
   await expect(win.locator(".space-card")).toHaveCount(21);
   await expect.poll(() => noticeScroller.evaluate((e) => e.scrollTop)).toBe(noticeTop);
+  const checking = win.getByRole("button", { name: "Обновить события GitHub" });
+  await expect(checking).toHaveAttribute("aria-busy", "true");
+  await expect(checking.locator(".spinner")).toBeVisible();
+  assert.equal(await cardOffset(), previousOffset);
   releaseGithub();
   githubHold = false;
   await expect(win.getByRole("button", { name: "Обновить события GitHub" })).toBeEnabled();
   assert.equal(await noticeScroller.evaluate((e) => e.scrollTop), noticeTop);
+  assert.equal(await cardOffset(), previousOffset);
+  await expect(checking).toHaveAttribute("aria-busy", "false");
   githubFailure = 403;
   await win.getByRole("button", { name: "Обновить события GitHub" }).click();
   await expect(win.locator(".space-card")).toHaveCount(0);
@@ -358,7 +379,7 @@ try {
   const multiCalls = [],
     releases = new Map();
   let holdMulti = true;
-  await context.route("http://activity.test/api/team/spaces/space/activity", async (route) => {
+  await context.route("https://activity.test/api/team/spaces/space/activity", async (route) => {
     const { projectId } = route.request().postDataJSON();
     multiCalls.push(projectId);
     if (holdMulti) await new Promise((resolve) => releases.set(projectId, resolve));
@@ -377,7 +398,7 @@ try {
       })
       .catch(() => {});
   });
-  await page.goto("http://activity.test/?multi=1");
+  await page.goto("https://activity.test/?multi=1");
   await expect.poll(() => multiCalls.length).toBe(2);
   assert.deepEqual(multiCalls, ["project0", "project1"]);
   releases.get("project1")();

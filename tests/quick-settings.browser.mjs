@@ -119,13 +119,13 @@ try {
   restarting = false;
   await expect(settings.getByText("Клиент перезапущен. GPT загрузит свои данные.")).toBeVisible();
   assert.equal(posts(), 2, "lost acknowledgement never repeats a POST");
-  await mkdir(".codex/quick-settings", { recursive: true });
+  await mkdir(".local/qa-quick-settings", { recursive: true });
   for (const width of [1366, 820, 390]) {
     await page.setViewportSize({ width, height: width < 640 ? 844 : 1024 });
     await expect(settings.getByRole("heading", { name: "Быстрые настройки · GPT" })).toBeVisible();
     const overflow = await settings.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
     assert.equal(overflow, false);
-    await settings.screenshot({ path: `.codex/quick-settings/${engine}-${width}.png` });
+    await settings.screenshot({ path: `.local/qa-quick-settings/${engine}-${width}.png` });
   }
   await button("Тема").click();
   const hiddenReads = reads();
