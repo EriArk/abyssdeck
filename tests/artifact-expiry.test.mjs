@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createRequire } from "node:module";
 import test from "node:test";
 import { Artifacts } from "../apps/hub/dist/artifacts.js";
-import { Store } from "../apps/hub/dist/store.js";
+import { createSnapshot, restoreSnapshot, verifySnapshot } from "../apps/hub/dist/maintenance.js";
 import { storageReport } from "../apps/hub/dist/storage.js";
+import { Store } from "../apps/hub/dist/store.js";
 import { configSchema } from "../packages/shared/dist/index.js";
 import { handoffFixture } from "./handoff-fixture.mjs";
-import { createSnapshot, verifySnapshot, restoreSnapshot } from "../apps/hub/dist/maintenance.js";
 
 const sharp = createRequire(new URL("../apps/hub/package.json", import.meta.url))("sharp");
 const png = await sharp({ create: { width: 20, height: 20, channels: 3, background: "red" } })

@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import remarkParse from "../apps/web/node_modules/remark-parse/index.js";
 import { unified } from "../apps/web/node_modules/unified/index.js";
+import { layoutData } from "../apps/web/src/gptLayoutData.ts";
 import { gptLiveResults, mergeResultItems } from "../apps/web/src/gptLiveResults.ts";
 import { remarkGptLayout } from "../apps/web/src/gptRichMarkdown.ts";
 import { layoutBodySample } from "../apps/web/tests/fixtures/gpt-layout-body.ts";
-import { layoutData } from "../apps/web/src/gptLayoutData.ts";
 
 const parse = (value) => {
   const tree = unified().use(remarkParse).parse(value);

@@ -1,4 +1,3 @@
-import { GptRichCorpus } from "./gpt-rich-corpus";
 import type { GptJob, GptMessage } from "@codex-web/shared";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -7,6 +6,7 @@ import { GptProgress, GptSteps } from "../../src/GptProgress";
 import { gptLiveResults } from "../../src/gptLiveResults";
 import { ResultFeed } from "../../src/ResultFeed";
 import { layoutBodySample } from "./gpt-layout-body";
+import { GptRichCorpus } from "./gpt-rich-corpus";
 import "../../src/styles.css";
 import "../../src/workspace.css";
 import "../../src/themes.css";

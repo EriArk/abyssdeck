@@ -1,14 +1,14 @@
 ﻿import assert from "node:assert/strict";
 import test from "node:test";
-import { nativeRichContent } from "../ops/gpt-native/public-rich.mjs";
-import { richReference } from "../apps/web/src/gptRichReferences.ts";
-import { layoutAttributes } from "../apps/web/src/gptLayoutData.ts";
 import { gptHistory } from "../apps/hub/dist/gpt-history.js";
-import { gptResults } from "../apps/hub/dist/gpt-results.js";
 import { GptResultIndex } from "../apps/hub/dist/gpt-result-index.js";
+import { gptResults } from "../apps/hub/dist/gpt-results.js";
 import { gptRichAnswers, gptRichReferences } from "../apps/hub/dist/gpt-rich.js";
+import { layoutAttributes } from "../apps/web/src/gptLayoutData.ts";
 import { mergeGptSteps } from "../apps/web/src/gptLiveResults.ts";
-import { gptFileIndex, gptCitedFiles } from "../packages/shared/dist/gpt.js";
+import { richReference } from "../apps/web/src/gptRichReferences.ts";
+import { nativeRichContent } from "../ops/gpt-native/public-rich.mjs";
+import { gptCitedFiles, gptFileIndex } from "../packages/shared/dist/gpt.js";
 
 test("citation lookup indexes large attachment histories once and keeps templated exact IDs", () => {
   const files = Array.from({ length: 10000 }, (_, i) => ({

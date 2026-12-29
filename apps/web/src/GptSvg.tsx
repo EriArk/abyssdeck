@@ -2,9 +2,9 @@
   Children,
   cloneElement,
   isValidElement,
-  useId,
   type ReactNode,
   type SVGProps,
+  useId,
 } from "react";
 /** Scope paint servers and local references to this mounted drawing, including repeated messages. */
 export function GptSvg({
@@ -26,8 +26,17 @@ export function GptSvg({
       }
       return cloneElement(child, attrs, scope(child.props.children as ReactNode));
     });
+  const named =
+    props["aria-label"] ||
+    props["aria-labelledby"] ||
+    Children.toArray(children).some((child) => isValidElement(child) && child.type === "title");
   return (
-    <svg {...props} style={{ maxWidth: "100%", height: "auto" }}>
+    <svg
+      role="img"
+      aria-label={named ? undefined : "Иллюстрация в ответе GPT"}
+      {...props}
+      style={{ maxWidth: "100%", height: "auto" }}
+    >
       {scope(children)}
     </svg>
   );

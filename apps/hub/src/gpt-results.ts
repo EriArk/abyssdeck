@@ -2,9 +2,9 @@ import { createHash } from "node:crypto";
 import type { GptMessage, ResultCategory, ResultItem, ResultPage } from "@codex-web/shared";
 import {
   CHAT_BLOCK_LINES,
-  gptFileIndex,
-  gptCitedFiles,
   emptyResultCounts,
+  gptCitedFiles,
+  gptFileIndex,
   HubError,
   resultCategory,
   textBlockLines,

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { GptMessage, ResultCategory, ResultItem, ResultPage } from "@codex-web/shared";
-import { resultCategory, gptFileIndex, gptCitedFiles } from "@codex-web/shared";
+import { gptCitedFiles, gptFileIndex, resultCategory } from "@codex-web/shared";
 import { gptResults, resultPage } from "./gpt-results.js";
 import type { GptTextArtifacts } from "./gpt-text-artifacts.js";
 import type { Previews } from "./previews.js";

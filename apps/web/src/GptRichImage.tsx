@@ -1,7 +1,7 @@
 ﻿import type { GptRichReference } from "@codex-web/shared";
 import { useState } from "react";
-import { Icon } from "./icons";
 import { richUrl } from "./gptRichReferences";
+import { Icon } from "./icons";
 
 export function GptRichImage({
   attrs: a,

@@ -1,8 +1,9 @@
-﻿import { karaoke } from "./gpt-karaoke";
-import type { GptRichReference } from "@codex-web/shared";
+﻿import type { GptRichReference } from "@codex-web/shared";
 import { useState } from "react";
 import { GptMessageText } from "../../src/GptMessageText";
 import { GptSteps } from "../../src/GptProgress";
+import { karaoke } from "./gpt-karaoke";
+
 const content = `## Mixed public content
 
 <box gap={3}>
@@ -52,6 +53,7 @@ export function GptRichCorpus() {
         </div>
       </article>
       <button
+        type="button"
         onClick={() =>
           setReferences(
             refs.map((r) => ({
@@ -66,7 +68,9 @@ export function GptRichCorpus() {
       >
         Resolve metadata
       </button>
-      <button onClick={() => setOpen((value) => !value)}>Toggle corpus</button>
+      <button type="button" onClick={() => setOpen((value) => !value)}>
+        Toggle corpus
+      </button>
       <output>{clicked}</output>
       {open && (
         <>

@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createRequire } from "node:module";
-import { Store } from "../apps/hub/dist/store.js";
 import { Artifacts } from "../apps/hub/dist/artifacts.js";
-import { NativeImages } from "../apps/hub/dist/nativeImages.js";
 import { unlinkedTurnWork } from "../apps/hub/dist/codex-results.js";
+import { NativeImages } from "../apps/hub/dist/nativeImages.js";
+import { Store } from "../apps/hub/dist/store.js";
+
 const sharp = createRequire(new URL("../apps/hub/package.json", import.meta.url))("sharp");
 
 test("existing captured and failed files expose exact source paths in feeds, with thread isolation", (t) => {

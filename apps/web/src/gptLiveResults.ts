@@ -1,5 +1,5 @@
 import type { GptJob, GptMessage, GptProgress, ResultItem } from "@codex-web/shared";
-import { gptFileIndex, gptCitedFiles } from "@codex-web/shared";
+import { gptCitedFiles, gptFileIndex } from "@codex-web/shared";
 
 /** Fresh stream steps extend canonical history; completed canonical steps win
  * over retained stream snapshots after completion or branch navigation. */

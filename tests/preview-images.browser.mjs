@@ -1,16 +1,16 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm, mkdir } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { chromium, expect, webkit } from "@playwright/test";
-import react from "../apps/web/node_modules/@vitejs/plugin-react/dist/index.js";
-import { build } from "../apps/web/node_modules/vite/dist/node/index.js";
 import { bundlePreview } from "../apps/hub/dist/preview-bundle.js";
 import { previewImages } from "../apps/hub/dist/preview-images.js";
 import { previewCsp, previewMarkup } from "../apps/hub/dist/previews.js";
+import react from "../apps/web/node_modules/@vitejs/plugin-react/dist/index.js";
+import { build } from "../apps/web/node_modules/vite/dist/node/index.js";
 
 const dir = await mkdtemp(join(tmpdir(), "gallery-browser-"));
 const base = "/api/previews/" + "a".repeat(64),

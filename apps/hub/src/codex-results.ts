@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { readResult } from "./result-source.js";
 import {
   type ResultItem,
   type ResultTimelineItem,
   type ResultTimelinePage,
   resultCategory,
 } from "@codex-web/shared";
+import { readResult } from "./result-source.js";
 
 /** A read projection, never a native history scan or writer. Unlinked old work stays intact. */
 function turns(scope: "threadId" | "projectId") {

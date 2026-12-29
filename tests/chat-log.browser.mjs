@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
-import { chromium, webkit, expect } from "@playwright/test";
+import { chromium, expect, webkit } from "@playwright/test";
 import { handoffFixture } from "./handoff-fixture.mjs";
 
 await mkdir(".local/qa-chat-log", { recursive: true });

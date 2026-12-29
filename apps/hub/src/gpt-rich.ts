@@ -1,4 +1,5 @@
 ﻿import { z } from "zod";
+
 const url = z
   .string()
   .url()
@@ -9,7 +10,7 @@ const url = z
       ["http:", "https:"].includes(parsed.protocol) &&
       !parsed.username &&
       !parsed.password &&
-      !/[\u0000-\u0020\u007f]/.test(value)
+      !/[^!-\x7e\u0080-\uffff]/.test(value)
     );
   });
 export const richReferenceSchema = z.object({

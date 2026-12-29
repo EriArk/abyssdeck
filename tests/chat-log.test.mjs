@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { writeFile, unlink } from "node:fs/promises";
+import { unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
-import { saveChatLog, readChatLog } from "../apps/hub/dist/chat-log.js";
+import { readChatLog, saveChatLog } from "../apps/hub/dist/chat-log.js";
 import { handoffFixture } from "./handoff-fixture.mjs";
 
 test("text-only recovery survives broken native and missing attachment bytes; scope and deletion remain enforced", async (t) => {

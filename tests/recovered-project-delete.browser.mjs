@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { chromium, expect, webkit } from "@playwright/test";
 import { HubError } from "../packages/shared/dist/index.js";
 import { handoffFixture } from "./handoff-fixture.mjs";
+
 await mkdir(".local/qa-project-delete", { recursive: true });
 for (const type of [chromium, webkit]) {
   const origin = "http://127.0.0.1:18941",
@@ -48,7 +49,7 @@ for (const type of [chromium, webkit]) {
       .getByRole("button", { name: "Действия: Project", exact: true })
       .filter({ visible: true })
       .click();
-    let dialog = page.getByRole("dialog");
+    const dialog = page.getByRole("dialog");
     await dialog.getByRole("button", { name: "Удалить", exact: true }).click();
     await expect(dialog.getByRole("heading", { name: "Удалить проект?" })).toBeVisible();
     await page.screenshot({ path: ".local/qa-project-delete/" + type.name() + "-confirm.png" });

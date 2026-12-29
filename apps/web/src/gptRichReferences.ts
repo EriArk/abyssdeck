@@ -51,7 +51,7 @@ export function richReference(
 }
 export function richUrl(value?: string) {
   try {
-    if (!value || /[\u0000-\u0020\u007f]/.test(value)) return;
+    if (!value || /[^!-\x7e\u0080-\uffff]/.test(value)) return;
     const url = new URL(value);
     return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password
       ? url.href

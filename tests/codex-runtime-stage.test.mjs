@@ -1,31 +1,47 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { createHash } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import test from "node:test";
 
-test('Windows runtime staging reuses exact packages and rejects incomplete, changed or redirected packages', {skip:process.platform !== 'win32'}, () => {
-  const root=mkdtempSync(join(tmpdir(),'abyssdeck-runtime-test-'));
+test("Windows runtime staging reuses exact packages and rejects incomplete, changed or redirected packages", {
+  skip: process.platform !== "win32",
+}, () => {
+  const root = mkdtempSync(join(tmpdir(), "abyssdeck-runtime-test-"));
   try {
-    const pkg=join(root,'runtime','0.162.1');
-    const manifest={layoutVersion:1,version:'0.162.1',target:'x86_64-pc-windows-msvc',entrypoint:'bin/codex.exe',resourcesDir:'codex-resources',pathDir:'codex-path'};
-    const files={};
-    for(const [name,contents] of Object.entries({
-      'codex-package.json':JSON.stringify(manifest),
-      'bin/codex.exe':'fixture-executable',
-      'bin/codex-code-mode-host.exe':'fixture-host',
-      'codex-resources/codex-command-runner.exe':'fixture-runner',
-      'codex-resources/codex-windows-sandbox-setup.exe':'fixture-sandbox',
-      'codex-path/rg.exe':'fixture-search',
+    const pkg = join(root, "runtime", "0.162.1");
+    const manifest = {
+      layoutVersion: 1,
+      version: "0.162.1",
+      target: "x86_64-pc-windows-msvc",
+      entrypoint: "bin/codex.exe",
+      resourcesDir: "codex-resources",
+      pathDir: "codex-path",
+    };
+    const files = {};
+    for (const [name, contents] of Object.entries({
+      "codex-package.json": JSON.stringify(manifest),
+      "bin/codex.exe": "fixture-executable",
+      "bin/codex-code-mode-host.exe": "fixture-host",
+      "codex-resources/codex-command-runner.exe": "fixture-runner",
+      "codex-resources/codex-windows-sandbox-setup.exe": "fixture-sandbox",
+      "codex-path/rg.exe": "fixture-search",
     })) {
-      const path=join(pkg,name); mkdirSync(resolve(path,'..'),{recursive:true}); writeFileSync(path,contents);
-      files[name.replaceAll('/','\\')]=createHash('sha256').update(contents).digest('hex');
+      const path = join(pkg, name);
+      mkdirSync(resolve(path, ".."), { recursive: true });
+      writeFileSync(path, contents);
+      files[name.replaceAll("/", "\\")] = createHash("sha256").update(contents).digest("hex");
     }
-    writeFileSync(join(pkg,'abyssdeck-package.json'),JSON.stringify({version:'0.162.1',archiveSha256:'a'.repeat(64),files}));
-    const script=join(root,'test.ps1');
-    writeFileSync(script,`
+    writeFileSync(
+      join(pkg, "abyssdeck-package.json"),
+      JSON.stringify({ version: "0.162.1", archiveSha256: "a".repeat(64), files }),
+    );
+    const script = join(root, "test.ps1");
+    writeFileSync(
+      script,
+      `
 param([string]$Stage,[string]$Root)
 $ErrorActionPreference='Stop'
 function Invoke-RestMethod { return @{tag_name='rust-v0.162.1';assets=@(@{name='codex-package-x86_64-pc-windows-msvc.tar.gz';digest=('sha256:'+('a'*64))})} }
@@ -65,9 +81,26 @@ New-Item -ItemType Junction -Path $linked -Target $Root | Out-Null
 Rejected { & $Stage -Version 0.162.1 -RuntimeRoot $runtime } 'links are unsupported'
 [IO.Directory]::Delete($linked)
 Write-Output 'STAGING_REGRESSIONS_OK'
-`);
-    const result=spawnSync('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File',script,'-Stage',resolve('ops/windows/Stage-CodexRuntime.ps1'),'-Root',root],{encoding:'utf8',windowsHide:true,timeout:60000});
-    assert.equal(result.status,0,result.stdout+'\n'+result.stderr);
-    assert.match(result.stdout,/STAGING_REGRESSIONS_OK/);
-  } finally { rmSync(root,{recursive:true,force:true}); }
+`,
+    );
+    const result = spawnSync(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        script,
+        "-Stage",
+        resolve("ops/windows/Stage-CodexRuntime.ps1"),
+        "-Root",
+        root,
+      ],
+      { encoding: "utf8", windowsHide: true, timeout: 60000 },
+    );
+    assert.equal(result.status, 0, result.stdout + "\n" + result.stderr);
+    assert.match(result.stdout, /STAGING_REGRESSIONS_OK/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

@@ -1,7 +1,7 @@
-import { gptRichReferences } from "./gpt-rich.js";
 import { createHash } from "node:crypto";
 import type { GptConversation, GptFile, GptMessage, GptProject } from "@codex-web/shared";
 import { gptLinkedText } from "./gpt-links.js";
+import { gptRichReferences } from "./gpt-rich.js";
 import { gptSandboxFiles } from "./gpt-sandbox-files.js";
 
 type Json = Record<string, any>;

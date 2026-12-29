@@ -1,4 +1,4 @@
-import { icons as lucideIcons, type LucideIcon } from "lucide-react";
+import { type LucideIcon, icons as lucideIcons } from "lucide-react";
 // Native content uses Lucide names. Resolve the catalogue instead of substituting
 // unrelated application icons or silently drawing a circle for every unknown name.
 export default function ContentIcon({ name, size }: { name: string; size: number }) {
