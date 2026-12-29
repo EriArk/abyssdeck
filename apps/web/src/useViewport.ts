@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { readViewport } from "./viewport";
 
 /** Publish one coherent visual-viewport sample. iOS updates innerHeight and the
  * visual viewport at different points in the keyboard animation. Mixing them
@@ -9,10 +10,13 @@ export function useViewport() {
     let tallest = window.visualViewport?.height ?? window.innerHeight;
     let keyboard = false;
     let frame = 0;
+    let settleFrame = 0;
+    let settle = 0;
+    let resized = true;
     let lastGeometry = "";
     const update = () => {
-      const viewport = window.visualViewport;
-      const height = viewport ? viewport.height : window.innerHeight;
+      frame = 0;
+      const { height, width: visibleWidth, top, left, fullHeight } = readViewport();
       // A hidden/restoring WebKit page may temporarily have no viewport.
       // Keep the last usable sample until the browser publishes a real one.
       if (!Number.isFinite(height) || height <= 0) return;
@@ -25,23 +29,19 @@ export function useViewport() {
       );
       keyboard =
         window.innerHeight - height > 150 || (tallest - height > 150 && (!!editing || keyboard));
-      const top = viewport?.offsetTop ?? 0;
+      // Re-anchor the document after the keyboard or rotation. WebKit can
+      // retain an old touch origin even when the fixed surface looks correct.
+      // Scrollable chat, editor and dialog contents are independent of this root.
+      if (resized && fullHeight && !keyboard) {
+        document.documentElement.scrollTop = 0;
+      }
+      resized = false;
       document.documentElement.style.setProperty("--app-height", `${height}px`);
-      document.documentElement.style.setProperty(
-        "--app-top",
-        `${Number.isFinite(top) ? Math.max(0, top) : 0}px`,
-      );
+      document.documentElement.style.setProperty("--app-top", `${top}px`);
       document.documentElement.dataset.keyboard = String(keyboard);
       // Dialogs measure CSS based on --app-height. A raw resize precedes this
       // animation frame and would capture the previous orientation's height.
-      const geometry = [
-        window.innerWidth,
-        viewport?.width,
-        height,
-        top,
-        viewport?.offsetLeft,
-        keyboard,
-      ].join("/");
+      const geometry = [window.innerWidth, visibleWidth, height, top, left, keyboard].join("/");
       if (lastGeometry !== geometry) {
         lastGeometry = geometry;
         window.dispatchEvent(new Event("workspace-viewport"));
@@ -60,31 +60,53 @@ export function useViewport() {
         if (row && pane && pane.scrollHeight > pane.clientHeight) {
           const box = pane.getBoundingClientRect();
           const controls = row.getBoundingClientRect();
-          const bottom = Math.min(box.bottom, height + Math.max(0, top));
+          const bottom = Math.min(box.bottom, height + top);
           if (controls.bottom > bottom - 4) pane.scrollTop += controls.bottom - bottom + 4;
           else if (controls.top < box.top) pane.scrollTop += controls.top - box.top;
         }
       }
     };
     const schedule = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(update);
+      if (!frame) frame = requestAnimationFrame(update);
+    };
+    const measure = () => {
+      resized = true;
+      schedule();
+    };
+    const resize = () => {
+      measure();
+      // Start the final check after painting the new layout. On slow rotations
+      // a timeout started at orientationchange can expire before that paint.
+      cancelAnimationFrame(settleFrame);
+      window.clearTimeout(settle);
+      settleFrame = requestAnimationFrame(() => {
+        settleFrame = requestAnimationFrame(() => {
+          measure();
+          settle = window.setTimeout(measure, 500);
+        });
+      });
     };
     update();
-    window.visualViewport?.addEventListener("resize", schedule);
+    window.visualViewport?.addEventListener("resize", resize);
     window.visualViewport?.addEventListener("scroll", schedule);
-    window.addEventListener("resize", schedule);
-    window.addEventListener("pageshow", schedule);
-    document.addEventListener("visibilitychange", schedule);
+    window.addEventListener("resize", resize);
+    window.addEventListener("orientationchange", resize);
+    window.screen.orientation?.addEventListener("change", resize);
+    window.addEventListener("pageshow", resize);
+    document.addEventListener("visibilitychange", resize);
     document.addEventListener("focusin", schedule);
     document.addEventListener("focusout", schedule);
     return () => {
       cancelAnimationFrame(frame);
-      window.visualViewport?.removeEventListener("resize", schedule);
+      cancelAnimationFrame(settleFrame);
+      window.clearTimeout(settle);
+      window.visualViewport?.removeEventListener("resize", resize);
       window.visualViewport?.removeEventListener("scroll", schedule);
-      window.removeEventListener("resize", schedule);
-      window.removeEventListener("pageshow", schedule);
-      document.removeEventListener("visibilitychange", schedule);
+      window.removeEventListener("resize", resize);
+      window.removeEventListener("orientationchange", resize);
+      window.screen.orientation?.removeEventListener("change", resize);
+      window.removeEventListener("pageshow", resize);
+      document.removeEventListener("visibilitychange", resize);
       document.removeEventListener("focusin", schedule);
       document.removeEventListener("focusout", schedule);
     };

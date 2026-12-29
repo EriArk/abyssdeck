@@ -1,5 +1,6 @@
 import { type RefObject, useEffect } from "react";
 import { accountLocalStorage } from "./accountStorage";
+import { readViewport } from "./viewport";
 import { registerDockWindow } from "./workspaceWindowRegistry";
 import "./window-geometry.css";
 
@@ -36,12 +37,12 @@ export function useWindowGeometry(
         preferred = b;
     } catch {}
     const viewport = () => {
-      const v = window.visualViewport;
+      const v = readViewport();
       return {
-        x: (v?.offsetLeft ?? 0) + 8,
-        y: (v?.offsetTop ?? 0) + 8,
-        width: Math.max(1, (v?.width ?? innerWidth) - 16),
-        height: Math.max(1, (v?.height ?? innerHeight) - 16),
+        x: v.left + 8,
+        y: v.top + 8,
+        width: Math.max(1, v.width - 16),
+        height: Math.max(1, v.height - 16),
       };
     };
     const enabled = () => dialog.open && innerWidth > 600 && dialog.dataset.expanded !== "true";
