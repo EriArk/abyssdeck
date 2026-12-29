@@ -629,7 +629,7 @@ export function Chat({
     ) {
       saveDraft("");
       attachments.clear();
-      composer.current?.focus();
+      composer.current?.focus({ preventScroll: true });
     }
   };
   const older = async () => {

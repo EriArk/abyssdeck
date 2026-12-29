@@ -5,6 +5,7 @@ import { chromium, expect, webkit } from "@playwright/test";
 import react from "../apps/web/node_modules/@vitejs/plugin-react/dist/index.js";
 import { build } from "../apps/web/node_modules/vite/dist/node/index.js";
 import { scaleStyles } from "../apps/web/scaleStyles.ts";
+import { checkKeyboardViewport } from "./keyboard-viewport.mjs";
 
 const engines = [chromium, webkit].filter(
   (engine) => !process.env.BROWSER || process.env.BROWSER === engine.name(),
@@ -373,6 +374,8 @@ for (const engine of engines) {
     await expect(page.locator(".gpt-composer .send-button")).toBeEnabled();
     await expect(progress).toHaveAccessibleDescription(activity);
     await expect(page.locator(".gpt-upload-list")).toContainText(file);
+    await resize(440, 956);
+    await checkKeyboardViewport(page, editor);
     for (const [theme, themeVariant, caseColor, width, height] of layouts) {
       await page.evaluate(
         (props) => {

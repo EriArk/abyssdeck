@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { chromium, devices, expect, webkit } from "@playwright/test";
 import { handoffFixture } from "./handoff-fixture.mjs";
+import { checkKeyboardViewport } from "./keyboard-viewport.mjs";
 
 // Inject the visual viewport readings, never the app's CSS geometry or click targets.
 const portrait = { width: 440, height: 956 };
@@ -117,6 +118,7 @@ for (const engine of [webkit, chromium]) {
     await expect.poll(geometry).toEqual(initial);
     await expect(tabs.last()).toBeVisible();
     await expect(chat).toHaveValue(draft);
+    await checkKeyboardViewport(page, chat);
     assert.deepEqual(errors, []);
     assert.equal(f.calls.filter((call) => call.method === "turn/start").length, 0);
     console.log(engine.name(), "rotation, touch targets, keyboard pan and draft passed");

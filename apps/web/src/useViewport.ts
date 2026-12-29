@@ -16,7 +16,7 @@ export function useViewport() {
     let lastGeometry = "";
     const update = () => {
       frame = 0;
-      const { height, width: visibleWidth, top, left, fullHeight } = readViewport();
+      const { height, width: visibleWidth, top, left, fullHeight, unzoomed } = readViewport();
       // A hidden/restoring WebKit page may temporarily have no viewport.
       // Keep the last usable sample until the browser publishes a real one.
       if (!Number.isFinite(height) || height <= 0) return;
@@ -32,7 +32,10 @@ export function useViewport() {
       // Re-anchor the document after the keyboard or rotation. WebKit can
       // retain an old touch origin even when the fixed surface looks correct.
       // Scrollable chat, editor and dialog contents are independent of this root.
-      if (resized && fullHeight && !keyboard) {
+      if (
+        (resized && fullHeight && !keyboard) ||
+        (keyboard && unzoomed && document.documentElement.scrollTop !== 0)
+      ) {
         document.documentElement.scrollTop = 0;
       }
       resized = false;
@@ -88,27 +91,30 @@ export function useViewport() {
     };
     update();
     window.visualViewport?.addEventListener("resize", resize);
-    window.visualViewport?.addEventListener("scroll", schedule);
+    window.visualViewport?.addEventListener("scroll", resize);
+    window.addEventListener("scroll", schedule);
     window.addEventListener("resize", resize);
     window.addEventListener("orientationchange", resize);
     window.screen.orientation?.addEventListener("change", resize);
     window.addEventListener("pageshow", resize);
     document.addEventListener("visibilitychange", resize);
-    document.addEventListener("focusin", schedule);
-    document.addEventListener("focusout", schedule);
+    // A keyboard can open or close without a final visualViewport resize.
+    document.addEventListener("focusin", resize);
+    document.addEventListener("focusout", resize);
     return () => {
       cancelAnimationFrame(frame);
       cancelAnimationFrame(settleFrame);
       window.clearTimeout(settle);
       window.visualViewport?.removeEventListener("resize", resize);
-      window.visualViewport?.removeEventListener("scroll", schedule);
+      window.visualViewport?.removeEventListener("scroll", resize);
+      window.removeEventListener("scroll", schedule);
       window.removeEventListener("resize", resize);
       window.removeEventListener("orientationchange", resize);
       window.screen.orientation?.removeEventListener("change", resize);
       window.removeEventListener("pageshow", resize);
       document.removeEventListener("visibilitychange", resize);
-      document.removeEventListener("focusin", schedule);
-      document.removeEventListener("focusout", schedule);
+      document.removeEventListener("focusin", resize);
+      document.removeEventListener("focusout", resize);
     };
   }, []);
 }
