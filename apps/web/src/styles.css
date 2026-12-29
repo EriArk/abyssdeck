@@ -1541,10 +1541,12 @@ dialog::backdrop {
     min-height: 51px;
   }
   .mobile-tabs {
+    /* The empty lower part of each centred tab can share the gesture inset. */
+    --tab-bottom: max(4px, var(--safe-bottom) - 8px);
     display: flex;
     flex: none;
-    min-height: calc(56px + env(safe-area-inset-bottom));
-    padding: 4px 10px calc(4px + env(safe-area-inset-bottom));
+    min-height: calc(52px + var(--tab-bottom));
+    padding: 4px 10px var(--tab-bottom);
     gap: 8px;
     align-items: stretch;
     border-top: 1px solid var(--line);

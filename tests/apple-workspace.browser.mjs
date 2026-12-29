@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { devices, expect, webkit } from "@playwright/test";
+import { emptyResultCounts } from "../packages/shared/dist/index.js";
 import { handoffFixture } from "./handoff-fixture.mjs";
 
 // Synthetic WebKit geometry. The native keyboard, status bar and iPad multitasking
@@ -62,7 +63,7 @@ try {
     "answer",
   );
   await f.app.listen({ host: "127.0.0.1", port: 18977 });
-  for (const tablet of [true, false]) {
+  for (const tablet of [false, true]) {
     f.store.setPreferences({
       projectId: "project",
       threadId: id,
@@ -108,14 +109,30 @@ try {
         json: { usage: { input: 78440, capacity: 258400, output: 101, cached: 71003 } },
       }),
     );
+    // A large result count must fit beside the label even on a narrow phone.
+    await page.route(`**/api/threads/${id}/results?*`, (route) =>
+      route.fulfill({
+        json: {
+          items: [],
+          counts: { ...emptyResultCounts(), links: 4096, all: 4096 },
+          nextBefore: null,
+          sourceRevision: 0,
+        },
+      }),
+    );
     const settle = async (height) => {
       await expect
-        .poll(() =>
-          page.evaluate(() =>
-            Number.parseFloat(document.documentElement.style.getPropertyValue("--app-height")),
-          ),
+        .poll(
+          () =>
+            page.evaluate(() => ({
+              viewport: visualViewport.height,
+              workspace: Number.parseFloat(
+                document.documentElement.style.getPropertyValue("--app-height"),
+              ),
+            })),
+          { timeout: 23000 },
         )
-        .toBe(height);
+        .toEqual({ viewport: height, workspace: height });
       await page.evaluate(
         () =>
           new Promise((resolve) =>
@@ -162,6 +179,32 @@ try {
         )
         .toBeNull();
     };
+    const checkTabs = async (tag, bottom, side) => {
+      const tabs = page.locator(".mobile-tabs > button:visible");
+      await expect(tabs).toHaveCount(2);
+      const boxes = await tabs.evaluateAll((buttons) =>
+        buttons.map((button) => {
+          const r = button.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          const content = [...button.children].map((el) => el.getBoundingClientRect().bottom);
+          return {
+            height: r.height,
+            hittable: button.contains(hit),
+            sideGap: Math.min(r.left, innerWidth - r.right),
+            gap: visualViewport.height - r.bottom,
+            contentGap: visualViewport.height - Math.max(...content),
+          };
+        }),
+      );
+      console.log(tag, "tabs", JSON.stringify(boxes));
+      for (const box of boxes) {
+        const detail = JSON.stringify({ tag, box });
+        assert(box.height >= 44 && box.hittable && box.sideGap >= side - 1, detail);
+        // Only the blank part of a button may overlap the home gesture area.
+        assert(box.contentGap >= bottom - 1 && box.gap >= 4, detail);
+        assert(box.gap <= Math.max(12, bottom / 2 + 6), detail);
+      }
+    };
     const cases = tablet
       ? [
           ["ipad-13", 1032, 1376, 24, 20, 0, 908],
@@ -204,13 +247,22 @@ try {
         );
         await settle(height);
         await expect(editor).toHaveValue(draft);
+        if (width < 1100) await expect(page.locator(".mobile-tabs .tab-count")).toHaveText("4096");
         await shot(tag + "-chat");
         await edges(editor, tag + " editor");
         await edges(button("Отправить сообщение"), tag + " send");
         const compact = width < 1100;
         if (compact) {
           await edges(button("Открыть проекты"), tag + " header");
-          await edges(page.locator(".mobile-tabs > button:visible").last(), tag + " tabs");
+          await checkTabs(tag, bottom, side);
+          if (tag === "iphone" || tag === "ipad-13") {
+            const tabs = page.locator(".mobile-tabs > button:visible");
+            await tabs.last().tap();
+            await expect(tabs.last()).toHaveAttribute("aria-current", "page");
+            await checkTabs(tag + " results", bottom, side);
+            await tabs.first().tap();
+            await expect(editor).toHaveValue(draft);
+          }
           await button("Открыть проекты").tap();
           await edges(button("Закрыть проекты"), tag + " close");
         }
