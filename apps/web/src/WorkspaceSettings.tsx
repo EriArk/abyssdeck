@@ -1,10 +1,11 @@
 import type { NotebookLink, TeamUser } from "@codex-web/shared";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AccountControls } from "./AccountControls";
 import { AppearanceSettings, LayoutPreference } from "./AppearanceSettings";
 import { pageWorkspace } from "./accountStorage";
 import { api, messageOf } from "./api";
 import { BridgeDoctorPanel } from "./BridgeDoctorPanel";
+import { MachineStatistics } from "./CodexStatistics";
 import { DeploymentStatus } from "./DeploymentStatus";
 import { DesktopControl } from "./DesktopControl";
 import { openTerminal } from "./DeviceWorkspaceHost";
@@ -22,6 +23,7 @@ import { StorageUsage } from "./StorageUsage";
 import { TeamAccess } from "./TeamAccess";
 import { TeamGpt } from "./TeamGpt";
 import { TeamMachines } from "./TeamMachines";
+import { caseColorNames, themes, variantNames } from "./theme";
 import type { Machine, Project, Session, Theme } from "./types";
 import { UsageLimits } from "./UsageLimits";
 import { UsageLimitsProvider } from "./UsageLimitsState";
@@ -29,9 +31,16 @@ import { useProjectSwipe } from "./useProjectSwipe";
 import { useWindowGeometry } from "./useWindowGeometry";
 import { changeNavigation, ShortcutSettings } from "./WorkspaceCommands";
 import { useWindowDismiss } from "./windowMotion";
-import { restoreWorkspaceWindow } from "./workspaceWindowRegistry";
+import { restoreWorkspaceWindow, subscribeDock } from "./workspaceWindowRegistry";
 
 export const gptSettingsChanged = "codex-gpt-settings-changed";
+
+const appearanceKeywords = [
+  "вариант оформления палитра зелёная светлая тёмная crt hitech",
+  ...themes.map(({ title }) => title),
+  ...Object.values(variantNames),
+  ...Object.values(caseColorNames),
+].join(" ");
 
 export function WorkspaceSettings({
   open,
@@ -64,19 +73,49 @@ export function WorkspaceSettings({
   onMachineProject: (id: string, remote: boolean) => void;
   onActivity: () => void;
   onTarget: (target: NotebookLink) => void;
-  onRefreshCodex: () => Promise<void>;
+  onRefreshCodex: (machineId?: string) => Promise<void>;
 }) {
   const dialog = useRef<HTMLDialogElement>(null),
     dismiss = useWindowDismiss(dialog);
+  const docked = useSyncExternalStore(
+    subscribeDock,
+    () => dialog.current?.dataset.windowMinimized === "true",
+  );
   const [refreshing, setRefreshing] = useState(""),
     [notice, setNotice] = useState("");
   const [identity, setIdentity] = useState<{ user: TeamUser; originalOwner: boolean } | null>(null);
   const [machineId, setMachineId] = useState(project?.machineId ?? machines[0]?.id ?? "");
+  const workTarget = machines.some((m) => m.ownerServer) ? project?.machineId : undefined;
+  const lastTarget = useRef(workTarget);
+  useEffect(() => {
+    // A parked settings dialog retains the exact device of its controls.
+    if (open || !workTarget || workTarget === lastTarget.current) return;
+    lastTarget.current = workTarget;
+    setMachineId(workTarget);
+  }, [workTarget, open]);
   const machine =
     machines.find((m) => m.id === machineId) ??
     machines.find((m) => m.id === project?.machineId) ??
     machines[0];
   const selectedMachines = machine ? [machine] : [];
+  const machineChoice = (label: string) => (
+    <label className="settings-machine-choice">
+      {label}
+      <select
+        value={machine?.id ?? ""}
+        title={machine?.name}
+        disabled={!machine}
+        onChange={(e) => setMachineId(e.target.value)}
+      >
+        {!machine && <option value="">Нет доступных компьютеров</option>}
+        {machines.map((m) => (
+          <option key={m.id} value={m.id}>
+            {m.name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
   const running = useRef(false);
   useProjectSwipe(dialog, open, () => dismiss(onClose), "close");
   useEffect(() => {
@@ -105,7 +144,7 @@ export function WorkspaceSettings({
     setRefreshing(client);
     setNotice("");
     try {
-      if (client === "codex") await onRefreshCodex();
+      if (client === "codex") await onRefreshCodex(machine?.id);
       else {
         await Promise.all([api("/gpt/conversations?offset=0"), api("/gpt/projects")]);
         window.dispatchEvent(new Event(gptSettingsChanged));
@@ -127,7 +166,8 @@ export function WorkspaceSettings({
     hint?: string,
     keywords?: string,
     icon?: SettingsPage["icon"],
-  ) => pages.push({ id, title, parent, render, hint, keywords, icon });
+    admin?: boolean,
+  ) => pages.push({ id, title, parent, render, hint, keywords, icon, admin });
   const links = (go: (id: string) => void, ids: string[]) =>
     ids.map((id) => {
       const p = pages.find((item) => item.id === id);
@@ -149,8 +189,8 @@ export function WorkspaceSettings({
     "Оформление",
     "interface",
     () => <AppearanceSettings theme={theme} onTheme={onTheme} />,
-    "Тема, вариант и цвет корпуса.",
-    "зеленая 2000 органайзер тёмная",
+    "Тема, цвет корпуса и акценты.",
+    appearanceKeywords,
   );
   add(
     "scale",
@@ -158,7 +198,7 @@ export function WorkspaceSettings({
     "interface",
     () => <PersonalScaleSettings />,
     "Размер текста и элементов.",
-    "шрифт размер",
+    "шрифт размер текста кнопки увеличить уменьшить",
   );
   add(
     "keys",
@@ -171,6 +211,7 @@ export function WorkspaceSettings({
       </>
     ),
     "Компоновка и управление.",
+    "прежняя компоновка",
   );
   add(
     "shortcuts",
@@ -191,7 +232,7 @@ export function WorkspaceSettings({
       </>
     ),
     "Голос ответа и события.",
-    "звук подписка push",
+    "звук подписка push чтение вслух фоновое аудио",
   );
   add(
     "connections",
@@ -208,7 +249,7 @@ export function WorkspaceSettings({
               title={m.name}
               hint={m.type === "ssh-windows" ? "Windows · личные проекты" : "Linux · проекты"}
               icon="remote"
-              onClick={() => go("machine:" + m.id)}
+              onClick={() => go(`machine:${m.id}`)}
             />
           ))}
         {pageWorkspace && links(go, ["workspace", "enrollment"])}
@@ -216,13 +257,13 @@ export function WorkspaceSettings({
         {links(go, ["codex", "gpt"])}
       </>
     ),
-    "Устройства и аккаунты, которыми ты пользуешься.",
+    "Твои устройства и аккаунты.",
     "компьютеры",
     "remote",
   );
   for (const m of machines)
     add(
-      "machine:" + m.id,
+      `machine:${m.id}`,
       m.name,
       "connections",
       (visible, go) => (
@@ -282,16 +323,7 @@ export function WorkspaceSettings({
     "connections",
     (_, go) => (
       <>
-        <label className="settings-machine-choice">
-          Компьютер
-          <select value={machine?.id ?? ""} onChange={(e) => setMachineId(e.target.value)}>
-            {machines.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        {machineChoice("Компьютер")}
         {links(go, ["limits", "tools", "codex-control"])}
       </>
     ),
@@ -307,7 +339,7 @@ export function WorkspaceSettings({
       </UsageLimitsProvider>
     ),
     machine?.name,
-    "квота сброс баланс",
+    "квота сброс баланс токены расход график статистика",
   );
   add(
     "tools",
@@ -327,6 +359,7 @@ export function WorkspaceSettings({
     "codex",
     (visible) => (
       <>
+        {visible && machine && <MachineStatistics machineId={machine.id} kind="process" />}
         {machine?.desktopRestartAvailable ? (
           <DesktopControl
             machines={selectedMachines}
@@ -342,7 +375,7 @@ export function WorkspaceSettings({
       </>
     ),
     machine?.name,
-    "открыть передать управление перезапуск",
+    "открыть передать управление перезапуск перезапустить клиент состояние процесс диагностика память",
   );
   add(
     "gpt",
@@ -376,6 +409,7 @@ export function WorkspaceSettings({
         <SettingsLink
           title="Активность текущего диалога"
           hint={threadId ? "Codex · текущий диалог" : "Сначала выбери диалог Codex"}
+          disabled={!threadId}
           onClick={() => {
             if (threadId) onActivity();
           }}
@@ -453,7 +487,7 @@ export function WorkspaceSettings({
           <SettingsLink
             key={m.id}
             title={`Диагностика: ${m.name}`}
-            onClick={() => go("machine:" + m.id)}
+            onClick={() => go(`machine:${m.id}`)}
           />
         ))}
         {links(go, ["doctor"])}
@@ -521,8 +555,8 @@ export function WorkspaceSettings({
     "account",
     () => (
       <p>
-        На iPhone и iPad: Поделиться → На экран «Домой». На компьютере используй действие установки
-        приложения в браузере.
+        На iPhone и iPad выбери «Поделиться» → «На экран Домой». На компьютере открой меню браузера
+        и выбери установку приложения.
       </p>
     ),
     "AbyssDeck на твоём устройстве.",
@@ -537,8 +571,8 @@ export function WorkspaceSettings({
       "Управление участниками установки.",
       "",
       "people",
+      true,
     );
-    pages[pages.length - 1]!.admin = true;
     add(
       "members",
       "Участники",
@@ -573,33 +607,27 @@ export function WorkspaceSettings({
     >
       <SettingsSections
         open={open}
+        docked={docked}
         onClose={() => dismiss(onClose)}
         pages={pages}
         overview={(visible, go) => (
           <>
-            <section className="settings-quick" hidden={!visible} aria-label="Быстрые настройки">
+            <section className="settings-quick" aria-label="Быстрые настройки">
               <h3>Быстрые настройки · {client === "gpt" ? "GPT" : "Codex"}</h3>
+              <div className="settings-quick-links">
+                <SettingsLink title="Тема" onClick={() => go("appearance")} />
+                <SettingsLink title="Размер текста" onClick={() => go("scale")} />
+              </div>
               {client === "gpt" ? (
                 <>
-                  <GptClientRecovery visible={visible} />
                   <GptConnectionSettings visible={visible} />
                   {pageWorkspace && <TeamGpt visible={visible} />}
                   <SettingsLink title="Настройки подключения GPT" onClick={() => go("gpt")} />
+                  <GptClientRecovery visible={visible} />
                 </>
               ) : (
                 <>
-                  {machine && machines.length > 1 && (
-                    <label className="settings-machine-choice">
-                      Компьютер
-                      <select value={machine.id} onChange={(e) => setMachineId(e.target.value)}>
-                        {machines.map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  )}
+                  {machines.length > 1 && machineChoice("Компьютер")}
                   <DesktopControl
                     quick
                     machines={selectedMachines}
@@ -622,25 +650,10 @@ export function WorkspaceSettings({
                   />
                 </>
               )}
-              <div className="settings-quick-links">
-                <SettingsLink title="Тема" onClick={() => go("appearance")} />
-                <SettingsLink title="Размер текста" onClick={() => go("scale")} />
-              </div>
             </section>
             {machine && (
-              <div className="settings-usage-summary" hidden={!visible}>
-                {client === "gpt" && machines.length > 1 && (
-                  <label className="settings-machine-choice">
-                    Лимиты для устройства
-                    <select value={machine.id} onChange={(e) => setMachineId(e.target.value)}>
-                      {machines.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
+              <div className="settings-usage-summary">
+                {client === "gpt" && machines.length > 1 && machineChoice("Лимиты для устройства")}
                 <UsageLimitsProvider machines={selectedMachines} open={visible}>
                   <UsageLimits machines={selectedMachines} open={false} />
                 </UsageLimitsProvider>

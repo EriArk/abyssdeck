@@ -1,0 +1,264 @@
+/* Keep the header and footer in the visible window. A short keyboard
+   viewport can scroll the tools without pushing the file list offscreen. */
+:root[data-theme] dialog.workspace-window.result-search-dialog {
+  --search-target: var(--scale-target, 44px);
+  --search-curve: var(--control-curve, 10px);
+  --search-gutter: max(8px, var(--safe-left, 0px), var(--safe-right, 0px));
+  container: result-search / size;
+  width: min(760px, calc(100vw - 2 * var(--search-gutter)));
+  height: min(840px, calc(var(--app-height, 100dvh) - 16px));
+  max-height: calc(var(--app-height, 100dvh) - 16px);
+  top: var(--app-top, 0px);
+  inset-inline: 0;
+  margin-inline: auto;
+  margin-block: max(8px, calc((var(--app-height, 100dvh) - 840px) / 2));
+  padding: max(6px, var(--safe-top, 0px) - 8px) 6px max(6px, var(--safe-bottom, 0px) - 8px);
+  gap: 0;
+}
+.result-search-dialog > header,
+.result-search-dialog > footer {
+  display: flex;
+  padding: 2px 6px;
+  gap: 4px;
+  border: none;
+  color: var(--window-ink, var(--ink));
+  text-shadow: var(--case-letter-shadow, none);
+}
+.result-search-dialog > header h2 {
+  flex: 1;
+  min-width: 0;
+  margin-inline: 5px;
+  color: inherit;
+  font-size: 17px;
+  line-height: 1.25;
+}
+.result-search-dialog :is(header, footer) > .icon-button {
+  flex: none;
+  color: inherit;
+  padding: 0;
+  border-radius: var(--search-curve);
+}
+.result-search-dialog :is(header, footer) > button:is([aria-pressed="true"], :active) {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 16%, transparent);
+}
+:root .result-search-dialog :is(header, footer) > button:focus-visible {
+  outline-color: currentColor;
+  outline-offset: -2px;
+}
+.result-search-tools {
+  flex: 0 1 auto;
+  max-height: calc(100% - 2 * var(--search-target) - 88px);
+  min-height: var(--search-target);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.result-search-controls {
+  padding: 4px 6px 9px;
+  gap: 7px;
+}
+.result-search-field {
+  grid-column: 1 / -1;
+  position: relative;
+  min-width: 0;
+}
+:root .result-search-dialog .result-search-field input[type="search"] {
+  padding-inline: 11px var(--search-target);
+  border-radius: var(--search-curve);
+}
+.result-search-field input::-webkit-search-cancel-button {
+  display: none;
+}
+.result-search-field button {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 0;
+  padding: 0;
+  color: var(--muted);
+}
+:root[data-theme] .workspace-window.result-search-dialog .result-search-controls select {
+  appearance: auto;
+  padding-inline: 8px 3px;
+  border-radius: var(--search-curve);
+  cursor: pointer;
+}
+.result-search-dialog .result-search-batch {
+  padding: 3px 6px 6px;
+  max-height: none;
+  overflow: visible;
+  color: var(--window-ink, var(--ink));
+  overflow-wrap: anywhere;
+}
+.result-search-batch .result-batch {
+  padding: 6px 0;
+  border: none;
+}
+:root .result-search-dialog .result-search-batch :is(button, a) {
+  white-space: normal;
+  padding: 6px 8px;
+}
+.result-search-dialog .result-search-list {
+  min-height: 0;
+  background: var(--window-screen, var(--paper));
+  border: 1px solid var(--window-edge, var(--line));
+  border-radius: var(--search-curve);
+  box-shadow: var(--window-screen-shadow);
+  scroll-padding-block: 5px;
+  padding: 3px 8px;
+  overflow-wrap: anywhere;
+}
+.result-search-list .result-search-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  border-color: color-mix(in srgb, var(--line) 75%, transparent);
+}
+.result-search-list .result-search-row[data-selecting="true"] {
+  grid-template-columns: var(--search-target) minmax(0, 1fr) auto;
+}
+.result-search-row:has(input:checked) {
+  background: var(--selection, var(--soft));
+  border-radius: var(--search-curve);
+}
+.result-search-check {
+  cursor: pointer;
+}
+.result-search-check input {
+  width: 20px;
+  height: 20px;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+:root .result-search-dialog .result-search-row button {
+  border-radius: var(--search-curve);
+  outline-offset: -2px;
+}
+:root .result-search-dialog button.result-search-open {
+  min-height: 66px;
+  padding: 10px 6px;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 8px;
+  font-size: 15px;
+  line-height: 1.4;
+}
+.result-search-open > svg {
+  color: var(--accent);
+}
+.result-search-open strong {
+  font-weight: 600;
+}
+.result-search-open mark {
+  background: color-mix(in srgb, var(--accent) 20%, var(--paper));
+  color: var(--ink);
+  border-radius: 3px;
+}
+.result-search-open small {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: color-mix(in srgb, var(--muted) 76%, var(--ink));
+  font-variant-numeric: tabular-nums;
+}
+.result-search-dialog > footer small {
+  padding-inline-start: 5px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.result-search-reveal span {
+  display: none;
+}
+.result-search-open small span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.result-search-open time {
+  white-space: nowrap;
+  flex: none;
+}
+.result-search-row .result-search-reveal {
+  padding: 0;
+  color: var(--accent);
+  gap: 6px;
+  font-size: 13px;
+}
+.result-search-message {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  text-wrap: balance;
+  gap: 12px;
+  padding: 24px 8px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.result-search-message strong {
+  font-size: 16px;
+  font-weight: 600;
+}
+@container result-search (min-width: 540px) {
+  .result-search-controls {
+    grid-template-columns: minmax(0, 1.6fr) repeat(2, minmax(0, 1fr));
+  }
+  .result-search-field {
+    grid-column: auto;
+  }
+  .result-search-row .result-search-reveal {
+    padding-inline: 9px;
+    width: auto;
+  }
+  .result-search-reveal span {
+    display: inline;
+  }
+}
+@container result-search (max-width: 370px) {
+  .result-search-dialog > header {
+    padding-inline: 3px;
+    gap: 2px;
+  }
+  .result-search-dialog > header h2 {
+    font-size: 16px;
+  }
+  .result-search-dialog .result-search-list {
+    padding-inline: 4px;
+  }
+  .result-search-dialog .result-search-controls {
+    padding-inline: 2px;
+    gap: 5px;
+  }
+  :root .result-search-dialog button.result-search-open {
+    padding-inline: 3px;
+    gap: 5px;
+  }
+  :root .result-search-dialog [data-selecting="true"] button.result-search-open {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .result-search-row[data-selecting="true"] .result-search-open > svg {
+    display: none;
+  }
+}
+@container result-search (max-height: 330px) {
+  .result-search-dialog > header,
+  .result-search-dialog > footer {
+    padding-block: 0;
+  }
+  .result-search-tools {
+    max-height: calc(100% - 2 * var(--search-target) - 66px);
+  }
+  .result-search-dialog .result-search-controls {
+    padding-block: 3px 5px;
+  }
+  .result-search-message {
+    padding: 8px;
+    gap: 5px;
+  }
+}
+@media (hover: hover) {
+  .result-search-dialog :is(header, footer) > button:hover {
+    background: color-mix(in srgb, currentColor 8%, transparent);
+  }
+  :root .result-search-dialog .result-search-row button:hover {
+    background: var(--row-hover, var(--soft));
+  }
+}

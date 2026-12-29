@@ -22,7 +22,7 @@ const input=JSON.parse(Buffer.from(process.argv[1],"base64").toString("utf8"));
 if(!Array.isArray(input.ids)||input.ids.length>3000||input.ids.some(id=>!/^[-a-zA-Z0-9_]{1,100}$/.test(id)))throw Error("Invalid IDs");
 let state,history;
 try{
- state=new DatabaseSync(join(input.home,"state_5.sqlite"),{readOnly:true});
+ state=new DatabaseSync(join(input.sqliteHome||input.home,"state_5.sqlite"),{readOnly:true});
  history=new DatabaseSync(join(input.home,"thread_history_1.sqlite"),{readOnly:true});
  state.exec("PRAGMA query_only=ON; PRAGMA busy_timeout=1000");
  history.exec("PRAGMA query_only=ON; PRAGMA busy_timeout=1000");
@@ -41,7 +41,9 @@ export async function readNativeActivity(
   authorizeMachine(machine);
   if (!machine.codex.activityNode || !home || ids.length > 3000)
     throw new HubError(503, "ACTIVITY_UNAVAILABLE", "Наблюдение за другими клиентами не настроено");
-  const payload = Buffer.from(JSON.stringify({ home, ids })).toString("base64");
+  const payload = Buffer.from(
+    JSON.stringify({ home, ids, sqliteHome: machine.codex.sqliteHome }),
+  ).toString("base64");
   const options = {
     stdio: "pipe" as const,
     detached: process.platform !== "win32",

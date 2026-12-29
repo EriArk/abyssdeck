@@ -1,0 +1,183 @@
+/* Keep the code on the theme's reading surface, independent of the casing. */
+.git-diff {
+  --git-add: var(--accent);
+  --git-remove: var(--danger);
+  min-width: 0;
+  container: git-code / inline-size;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.git-diff-summary,
+.git-diff-counts,
+.git-hunk-controls {
+  display: flex;
+  align-items: center;
+}
+.git-diff-summary {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  min-height: 32px;
+  justify-content: space-between;
+  gap: 4px;
+  padding-inline: 6px 0;
+  background: var(--paper);
+  border-block: 1px solid var(--line);
+}
+.git-diff-counts {
+  gap: 9px;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+.git-hunk-controls {
+  gap: 3px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.git-diff-limit {
+  padding: 6px;
+  margin: 0;
+  color: var(--danger);
+  line-height: 1.4;
+}
+.git-diff-summary .git-diff-header {
+  margin-inline-end: auto;
+}
+.git-diff-summary .git-diff-header[aria-expanded="true"] {
+  background: var(--selection);
+  color: var(--ink);
+}
+@container git-code (min-width: 460px) {
+  .git-diff-summary .git-diff-header {
+    width: auto;
+    gap: 5px;
+    padding-inline: 10px;
+    font-size: 13px;
+  }
+  .git-diff-header .file-action-label {
+    position: static;
+    clip-path: none;
+    width: auto;
+    height: auto;
+  }
+}
+.git-diff-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+}
+.git-diff-labels {
+  text-align: center;
+  color: var(--muted);
+  padding: 6px;
+  font-weight: 600;
+}
+.git-diff-cell,
+.git-diff .git-diff-meta {
+  font:
+    13px / 1.58 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+}
+.git-diff-cell {
+  display: grid;
+  grid-template-columns: repeat(2, calc(var(--git-digits) + 1ch)) 2ch minmax(0, 1fr);
+  min-width: 0;
+  padding: 1px 6px 1px 0;
+  border-inline-start: 2px solid transparent;
+}
+.git-diff-pair .git-diff-cell {
+  grid-template-columns: calc(var(--git-digits) + 1ch) 2ch minmax(0, 1fr);
+}
+.git-diff-pair .git-diff-cell + .git-diff-cell {
+  box-shadow: -1px 0 var(--line);
+}
+:root[data-theme] .git-diff-cell code {
+  font: inherit;
+  color: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: transparent;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.git-line-number,
+.git-line-sign {
+  color: var(--muted);
+  user-select: none;
+}
+.git-line-number {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.git-line-sign {
+  font-weight: 700;
+  text-align: center;
+}
+.git-diff-counts > strong:first-child,
+.git-diff-cell.added .git-line-sign {
+  color: var(--git-add);
+}
+.git-diff-counts > strong:last-child,
+.git-diff-cell.removed .git-line-sign {
+  color: var(--git-remove);
+}
+.git-diff-cell.added {
+  border-color: var(--git-add);
+  background: color-mix(in srgb, var(--git-add) 11%, transparent);
+}
+.git-diff-cell.removed {
+  border-color: var(--git-remove);
+  background: color-mix(in srgb, var(--git-remove) 12%, transparent);
+}
+.git-diff-cell.empty {
+  background: color-mix(in srgb, var(--muted) 6%, transparent);
+}
+:root[data-theme] .git-diff pre.git-diff-meta {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  padding: 6px 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+:root[data-theme] .git-diff pre.git-diff-hunk {
+  background: var(--row-hover);
+  color: var(--ink);
+  margin-block: 8px 3px;
+  scroll-margin-block-start: 50px;
+}
+@container git-code (max-width: 480px) {
+  .git-diff-cell {
+    font-size: 12px;
+    line-height: 1.65;
+    padding-inline-end: 3px;
+    grid-template-columns: repeat(2, calc(var(--git-digits) + 0.65ch)) 1.8ch minmax(0, 1fr);
+  }
+  .git-diff-pair .git-diff-cell {
+    grid-template-columns: calc(var(--git-digits) + 0.35ch) 1.4ch minmax(0, 1fr);
+    tab-size: 2;
+  }
+}
+@container git-code (max-width: 300px) {
+  .git-diff-summary,
+  .git-diff-counts,
+  .git-hunk-controls {
+    gap: 2px;
+    font-size: 12px;
+  }
+}
+@container git-window (max-height: 440px) {
+  .git-diff-summary {
+    position: static;
+  }
+  :root[data-theme] .git-diff pre.git-diff-hunk {
+    scroll-margin-block-start: 2px;
+  }
+}

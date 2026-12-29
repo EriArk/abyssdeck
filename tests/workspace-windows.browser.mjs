@@ -61,6 +61,13 @@ for (const [engine, type] of [
   });
   page.on("pageerror", (e) => errors.push(e.message));
   const open = async (label) => {
+    if (label === "Отчёты") {
+      await page.keyboard.press("Control+k");
+      const search = page.getByRole("combobox", { name: "Найти место или действие" });
+      await search.fill("отчеты");
+      await page.getByRole("option", { name: label, exact: true }).click();
+      return;
+    }
     if (page.viewportSize().width < 800)
       await page.getByRole("button", { name: "Открыть проекты", exact: true }).click();
     await page
@@ -119,11 +126,16 @@ for (const [engine, type] of [
         await page.setViewportSize({ width, height: width === 390 ? 844 : 1032 });
         await expect
           .poll(() =>
-            dialog
-              .locator(".notebook-heading")
-              .evaluate((el) => getComputedStyle(el).backgroundImage),
+            // The continuous case is behind the transparent heading.
+            dialog.evaluate((el) => getComputedStyle(el).backgroundImage),
           )
           .not.toBe("none");
+        assert.equal(
+          await dialog
+            .locator(".notebook-heading")
+            .evaluate((el) => getComputedStyle(el).backgroundColor),
+          "rgba(0, 0, 0, 0)",
+        );
         assert.equal(
           await dialog
             .locator(".notebook-task-controls")

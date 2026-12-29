@@ -4,6 +4,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { chromium, expect, webkit } from "@playwright/test";
 import { ProjectHome } from "../apps/hub/dist/overview.js";
 import { handoffFixture } from "./handoff-fixture.mjs";
+import { openSettingsHome, visitSetting } from "./settings-page.fixture.mjs";
 
 const origin = "http://127.0.0.1:18869";
 function seed(f) {
@@ -184,7 +185,7 @@ for (const [engine, type] of [
     }
     await viewport(1366, 1024);
     const pane = page.locator(".support-pane"),
-      divider = page.locator(".pane-divider");
+      divider = page.getByRole("separator", { name: "Ширина результатов" });
     let before = await pane.boundingBox(),
       handle = await divider.boundingBox();
     await page.mouse.move(handle.x + 3, handle.y + 150);
@@ -210,8 +211,8 @@ for (const [engine, type] of [
     await divider.focus();
     await page.keyboard.press("ArrowLeft");
     const storedWidth = await page.evaluate(() => localStorage.getItem("codex-right-width"));
-    await button("Настройки").click();
-    await page.locator('.settings-browser[open] [data-category="appearance"]').click();
+    await openSettingsHome(page);
+    await visitSetting(page, "Клавиши и поведение");
     const settings = page.locator(".settings-dialog");
     const legacy = settings.getByRole("checkbox", { name: "Прежняя компоновка" });
     const refinedWidth = (await page.locator(".desktop-nav").boundingBox()).width;
@@ -230,13 +231,13 @@ for (const [engine, type] of [
     await expect(composer).toHaveValue("Черновик Codex: сохранить при смене оформления");
     await expect(page.locator("html")).toHaveAttribute("data-layout", "legacy");
     assert.equal(await page.evaluate(() => localStorage.getItem("codex-right-width")), storedWidth);
-    await button("Настройки").click();
-    await page.locator('.settings-browser[open] [data-category="appearance"]').click();
+    await openSettingsHome(page);
+    await visitSetting(page, "Клавиши и поведение");
     await legacy.uncheck();
     await button("Закрыть настройки").click();
     for (const theme of ["classic-dark", "organizer", "hitech-2000s", "crt-green"]) {
-      await button("Настройки").click();
-      await page.locator('.settings-browser[open] [data-category="appearance"]').click();
+      await openSettingsHome(page);
+      await visitSetting(page);
       await settings.locator(`.theme-option.${theme} input`).check();
       await button("Закрыть настройки").click();
       await viewport(1366, 1024);
@@ -368,9 +369,9 @@ for (const [engine, type] of [
     await expect(page.locator(".gpt-job")).toHaveCount(0);
     await gptComposer.fill("Черновик GPT: сохранить настройки");
     for (const theme of ["classic-dark", "organizer", "hitech-2000s", "crt-green"]) {
-      await button("Настройки").click();
-      await page.locator('.settings-browser[open] [data-category="appearance"]').click();
-      const gptSettings = page.locator(".gpt-settings");
+      await openSettingsHome(page);
+      await visitSetting(page);
+      const gptSettings = page.locator(".settings-dialog");
       await gptSettings.locator(`.theme-option.${theme} input`).check();
       await gptSettings
         .locator(".settings-section:visible")
@@ -382,10 +383,10 @@ for (const [engine, type] of [
       await shot(`gpt-phone-${theme}`);
       await viewport(1366, 1024);
     }
-    await button("Настройки").click();
-    await page.locator('.settings-browser[open] [data-category="appearance"]').click();
+    await openSettingsHome(page);
+    await visitSetting(page, "Клавиши и поведение");
     await page
-      .locator(".gpt-settings")
+      .locator(".settings-dialog")
       .getByRole("checkbox", { name: "Прежняя компоновка" })
       .check();
     await button("Закрыть настройки").click();

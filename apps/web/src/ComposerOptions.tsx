@@ -14,6 +14,7 @@ const efforts: Record<string, string> = {
   ultra: "Ультра",
   persistent: "Длительное",
 };
+export const effortLabel = (id: string) => (Object.hasOwn(efforts, id) ? efforts[id] : id);
 const cache = new Map<string, Capabilities>();
 const reads = new Map<string, Promise<Capabilities>>();
 let generation = 0;
@@ -210,7 +211,7 @@ export function ComposerOptions({
           </select>
         </div>
         <div className="composer-option effort-option">
-          <span aria-hidden="true">{efforts[selection.effort] ?? selection.effort}</span>
+          <span aria-hidden="true">{effortLabel(selection.effort)}</span>
           <select
             className="effort-select"
             aria-label="Уровень размышления"
@@ -222,7 +223,7 @@ export function ComposerOptions({
           >
             {model?.efforts.map((e) => (
               <option key={e} value={e}>
-                {e === "persistent" ? "Длительное (Persistent)" : (efforts[e] ?? e)}
+                {e === "persistent" ? "Длительное (Persistent)" : effortLabel(e)}
               </option>
             ))}
           </select>

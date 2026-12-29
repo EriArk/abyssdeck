@@ -101,13 +101,20 @@ try {
           );
         });
         const initial = page.url();
-        const source = page.getByRole("button", { name: "Скачать", exact: true }).nth(4);
+        const source = page.locator('[data-result="image4"]').getByRole("button", {
+          name: "Действия: shops-installed-stock.png",
+          exact: true,
+        });
+        const saveImage = async () => {
+          await source.tap();
+          await page.getByRole("button", { name: "Скачать", exact: true }).tap();
+        };
         await source.scrollIntoViewIfNeeded();
         const scroll = await page
           .locator(".results-pane .pane-scroll")
           .evaluate((el) => el.scrollTop);
         failed = true;
-        await source.tap();
+        await saveImage();
         const dialog = page.getByRole("dialog", { name: "Сохранить файл" });
         const close = dialog.getByRole("button", { name: "Закрыть сохранение" });
         await expect(dialog.getByRole("alert")).toBeVisible();
@@ -119,7 +126,7 @@ try {
         await expect(dialog).toHaveCount(0);
         await expect(source).toBeFocused();
         slow = false;
-        await source.tap();
+        await saveImage();
         const share = dialog.getByRole("button", { name: "Сохранить / поделиться" });
         await expect(share).toBeEnabled();
         await share.tap();
@@ -153,7 +160,7 @@ try {
             ["wide", { width: 1366, height: 1024 }],
           ]) {
             await page.setViewportSize(viewport);
-            await source.tap();
+            await saveImage();
             await expect(share).toBeEnabled();
             await expect(close).toBeInViewport();
             assert((await dialog.boundingBox()).height < 300);
@@ -166,13 +173,7 @@ try {
         // The actual universal viewer used by chat references previously bypassed safe saving.
         for (const [entry, action, parentClose, filename, bytes] of [
           ["Открыть ZIP результата", "Скачать", "Закрыть просмотр", "diagnostics.zip", null],
-          [
-            "Открыть черновик",
-            "Скачать черновик",
-            "Закрыть просмотр",
-            "edited.md",
-            "# Saved draft\n",
-          ],
+          ["Открыть черновик", "Скачать черновик", "К редактору", "edited.md", "# Saved draft\n"],
           [
             "Открыть копию",
             "Скачать копию",
@@ -227,13 +228,16 @@ try {
         );
         await close.click();
         await page.getByRole("button", { name: "Закрыть просмотр", exact: true }).last().click();
+        await expect(
+          page.getByRole("button", { name: "Закрыть просмотр", exact: true }),
+        ).toHaveCount(1);
         await expect(page.getByRole("button", { name: /entry.md/ })).toBeVisible();
         await page.getByRole("button", { name: "Закрыть просмотр", exact: true }).click();
         // Unsupported system sharing must never navigate the PWA into Quick Look.
         await page.evaluate(() =>
           Object.defineProperty(navigator, "canShare", { configurable: true, value: () => false }),
         );
-        await source.tap();
+        await saveImage();
         const fallback = dialog.getByRole("button", { name: "Копировать ссылку для Safari" });
         await expect(fallback).toBeVisible();
         await expect(dialog.locator("a")).toHaveCount(0);
@@ -244,10 +248,9 @@ try {
           Object.defineProperty(navigator, "share", { configurable: true, value: undefined });
           Object.defineProperty(navigator, "canShare", { configurable: true, value: undefined });
         });
-        await source.tap(); // Triggers a render, which switches to the browser download branch.
-        const link = page
-          .locator('[data-result="image4"]')
-          .getByRole("link", { name: "Скачать", exact: true });
+        await saveImage(); // Re-render the exact DownloadLink without system sharing.
+        await source.tap();
+        const link = page.getByRole("link", { name: "Скачать", exact: true });
         await expect(link).toHaveAttribute("download", "shops-installed-stock.png");
         await expect(link).toHaveAttribute("target", "_blank");
         await expect(link).toHaveAttribute("href", /\/api\/artifacts\/image4/);

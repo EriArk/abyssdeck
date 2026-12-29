@@ -608,3 +608,13 @@
   background: transparent;
   border: 0;
 }
+
+.file-browser-detail button.refresh-file-snapshot {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  min-height: 40px;
+  white-space: normal;
+  margin-bottom: 6px;
+}

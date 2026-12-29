@@ -442,13 +442,18 @@ def create(state, destination, revision, prepared=None):
         raise
 
 
-def admission(state, checkpoint, workspace_activation=False, prepared=None, machine_recovery=None):
+def admission(state, checkpoint, workspace_activation=False, prepared=None, machine_recovery=None, owner_server_root=None):
     if prepared is not None:
         require((prepared.state, prepared.destination) == (canonical(state), canonical(checkpoint)), 'CHECKPOINT_PREPARATION')
     checks = prepared.database_checks if prepared else {}
     manifest = verify(checkpoint, prepared.cache if prepared else None, checks)
     require(str(canonical(state)) == manifest['state'], 'CHECKPOINT_INSTALLATION')
-    if machine_recovery is not None:
+    if owner_server_root is not None:
+        require(not workspace_activation and machine_recovery is None, 'CHECKPOINT_MIXED_RECOVERY')
+        from owner_server_activation import candidate
+        expected = candidate(state, json.loads((checkpoint / 'config.json').read_text()), owner_server_root)
+        require(json.loads((state / 'config.json').read_text()) == expected, 'CHECKPOINT_CONFIG_CHANGED')
+    elif machine_recovery is not None:
         require(not workspace_activation, 'CHECKPOINT_MIXED_RECOVERY')
         from machine_recovery import candidate
         expected = candidate(json.loads((checkpoint / 'config.json').read_text()), machine_recovery)

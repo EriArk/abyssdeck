@@ -75,7 +75,10 @@ import type { Store } from "./store.js";
 
 const id = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/);
 const uuid = z.string().uuid();
-const settings = z.object({ model: z.string().min(1).max(120), effort: z.string().regex(/^\d$/) });
+const settings = z.object({
+  model: z.string().min(1).max(120),
+  effort: z.string().regex(/^(?:0|[1-9]\d{0,14})$/),
+});
 const input = settings
   .extend({
     replacesJobId: uuid.optional(),

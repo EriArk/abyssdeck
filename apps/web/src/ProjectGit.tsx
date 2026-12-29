@@ -3,8 +3,9 @@ import type {
   ProjectGit as GitState,
   ProjectDiff,
   ProjectRepository,
+  ReviewTarget,
 } from "@codex-web/shared";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { AutoTextarea } from "./AutoTextarea";
 import { accountLocalStorage as localStorage } from "./accountStorage.ts";
 import { api, messageOf } from "./api";
@@ -16,11 +17,78 @@ import { Icon } from "./icons";
 import { PanelDivider } from "./PanelDivider";
 import { openProjectDelivery } from "./ProjectDeliveryHost";
 import { ProjectRepositoryView } from "./ProjectRepositoryView";
+import { GitReview } from "./ThreadActions";
 import { useWorkspaceDialog } from "./useWorkspaceDialog";
 import { useWindowDismiss } from "./windowMotion";
 import "./project-git.css";
 
 type Section = "changes" | "history" | "branches" | "releases" | "info";
+type Change = GitState["changes"][number];
+const statusNames: Record<string, string> = {
+  M: "Изменён",
+  A: "Добавлен",
+  D: "Удалён",
+  R: "Переименован",
+  C: "Скопирован",
+  T: "Сменился тип",
+  U: "Конфликт",
+  "?": "Не отслеживается",
+};
+
+function isConflict({ index, working }: Change) {
+  return ["DD", "AU", "UD", "UA", "DU", "AA", "UU"].includes(index + working);
+}
+
+function shortStatus(change: Change) {
+  if (isConflict(change)) return "Конфликт";
+  const code = change.index.trim() || change.working.trim();
+  return statusNames[code] ?? code;
+}
+
+function describeChange(change: Change) {
+  const { index, working } = change;
+  if (index === "?") return "Не отслеживается";
+  if (isConflict(change)) return "Конфликт";
+  if (working === index) return `${shortStatus(change)} · индекс и рабочая копия`;
+  return [
+    index.trim() && `Индекс — ${statusNames[index]?.toLowerCase() ?? index}`,
+    working.trim() && `Рабочая копия — ${statusNames[working]?.toLowerCase() ?? working}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function initialSelection(change?: Change) {
+  return {
+    path: change?.path ?? "",
+    staged: !!change && !change.working.trim() && !!change.index.trim() && change.index !== "?",
+  };
+}
+
+function pathParts(path: string) {
+  const parts = path.split("/").filter(Boolean);
+  const name = parts.pop();
+  return { name, directory: parts.join("/") || "Корень" };
+}
+
+function Empty({
+  title,
+  hint,
+  icon = "repository",
+}: {
+  title: string;
+  hint?: string;
+  icon?: string;
+}) {
+  return (
+    <div className="git-empty">
+      <Icon name={icon} size={23} />
+      <strong>{title}</strong>
+      {hint && <span>{hint}</span>}
+    </div>
+  );
+}
+
 type Draft = { message: string; paths: string[]; updatedAt?: number; completedOperation?: string };
 function load(key: string): Draft {
   try {
@@ -37,14 +105,20 @@ function load(key: string): Draft {
 export function ProjectGit({
   projectId,
   projectName,
+  reviewThread,
   onBack,
   onOpenFiles,
 }: {
   projectId: string;
   projectName: string;
+  reviewThread?: { id: string; title: string; blocked: boolean };
   onBack: () => void;
   onOpenFiles: (path: string) => void;
 }) {
+  const [review, setReview] = useState<{ threadId: string; target: ReviewTarget }>();
+  useEffect(() => {
+    setReview((previous) => (previous?.threadId === reviewThread?.id ? previous : undefined));
+  }, [reviewThread?.id]);
   const dialog = useRef<HTMLDialogElement>(null);
   useWorkspaceDialog(dialog, true, "project-git");
   const dismiss = useWindowDismiss(dialog);
@@ -55,14 +129,14 @@ export function ProjectGit({
   const [busy, setBusy] = useState(true),
     [error, setError] = useState(""),
     [repositoryError, setRepositoryError] = useState("");
-  const [selected, setSelected] = useState(""),
+  const [{ path: selected, staged }, setSelection] = useState(() => initialSelection()),
     [commit, setCommit] = useState(""),
     [branch, setBranch] = useState("");
   const [phoneDetail, setPhoneDetail] = useState(false),
-    [staged, setStaged] = useState(false),
     [paired, setPaired] = useState(false);
-  const [diff, setDiff] = useState<ProjectDiff | null>(null),
-    [diffError, setDiffError] = useState("");
+  const [filter, setFilter] = useState<string | null>(null);
+  const [writing, setWriting] = useState(true);
+  const entries = useRef<HTMLDivElement>(null);
   const draftKey = `git-workspace-draft:${projectId}`;
   const [draft, setDraft] = useState(() => load(draftKey));
   const base = `/projects/${encodeURIComponent(projectId)}`;
@@ -108,8 +182,8 @@ export function ProjectGit({
       .then((value) => {
         if (controller.signal.aborted) return;
         setGit(value);
-        setSelected((old) =>
-          value.changes.some((c) => c.path === old) ? old : (value.changes[0]?.path ?? ""),
+        setSelection((old) =>
+          value.changes.some((c) => c.path === old.path) ? old : initialSelection(value.changes[0]),
         );
         setCommit((old) =>
           value.commits.some((c) => c.id === old) ? old : (value.commits[0]?.id ?? ""),
@@ -137,31 +211,74 @@ export function ProjectGit({
       });
     return () => controller.abort();
   }, [base, revision]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: refresh invalidates the selected diff.
-  useEffect(() => {
-    const controller = new AbortController();
-    setDiff(null);
-    setDiffError("");
-    if (section === "changes" && selected && !selected.endsWith("/"))
-      void api<ProjectDiff>(
-        `${base}/git/diff?path=${encodeURIComponent(selected)}&staged=${staged ? 1 : 0}`,
-        { signal: controller.signal },
-      )
-        .then((value) => {
-          if (!controller.signal.aborted) setDiff(value);
-        })
-        .catch((e) => {
-          if (!controller.signal.aborted) setDiffError(messageOf(e));
-        });
-    return () => controller.abort();
-  }, [base, selected, staged, section, revision]);
   const change = git?.changes.find((c) => c.path === selected),
     currentCommit = git?.commits.find((c) => c.id === commit);
   const currentBranch = repository?.branches.find((b) => b.name === branch);
-  const paths = draft.paths.filter((path) => git?.changes.some((c) => c.path === path));
+  const available = new Set(git?.changes.filter((c) => !c.path.endsWith("/")).map((c) => c.path));
+  const paths = draft.paths.filter((path) => available.has(path));
+  const checked = new Set(paths);
+  const commitChoice = (path: string, detail = false) => (
+    <label
+      className={detail ? "git-check git-detail-check" : "git-check"}
+      title={path.endsWith("/") ? "Папка" : "Включить файл в коммит"}
+    >
+      <input
+        type="checkbox"
+        aria-label={`Включить ${path} в коммит`}
+        checked={checked.has(path)}
+        disabled={!available.has(path)}
+        onChange={(e) =>
+          persist({
+            ...draft,
+            paths: e.target.checked
+              ? [...new Set([...draft.paths, path])]
+              : draft.paths.filter((p) => p !== path),
+          })
+        }
+      />
+      {detail && "В коммит"}
+    </label>
+  );
+  const query = filter?.trim().toLowerCase();
+  const changes = (git?.changes ?? []).filter(
+    (c) =>
+      !query ||
+      c.path.toLowerCase().includes(query) ||
+      c.previousPath?.toLowerCase().includes(query),
+  );
+  const position = changes.findIndex((c) => c.path === selected);
+  const selectChange = (c: Change) => {
+    setSelection(initialSelection(c));
+    setPhoneDetail(true);
+  };
+  const stepChange = (offset: number) => {
+    const next = changes[position + offset];
+    if (!next) return;
+    selectChange(next);
+    entries.current
+      ?.querySelectorAll(".git-entry")
+      [position + offset]?.scrollIntoView({ block: "nearest" });
+  };
+  const returnToList = () => {
+    setPhoneDetail(false);
+    requestAnimationFrame(() => {
+      const selected = entries.current?.querySelector<HTMLButtonElement>(
+        '.git-entry > button[aria-pressed="true"]',
+      );
+      selected?.focus({ preventScroll: true });
+      selected?.scrollIntoView({ block: "nearest" });
+    });
+  };
+  const activePath = pathParts(selected);
+  const branchName = git?.detached ? "Отдельный коммит" : git?.branch || "Без ветки";
+  const repositoryName = repository?.remote
+    ? `${repository.remote.owner}/${repository.remote.repo}`
+    : repository?.name;
+  const clean = !git?.dirty && !git?.hiddenCount;
   const openSection = (value: Section) => {
     setSection(value);
     setPhoneDetail(false);
+    if (value !== section) setFilter(null);
   };
   const launch = (kind: "commit" | "push") =>
     openProjectDelivery({
@@ -183,7 +300,7 @@ export function ProjectGit({
       }}
     >
       <header className="inspector-heading notebook-heading">
-        <Icon name="branch" />
+        <Icon name="repository" />
         <div>
           <strong>Git</strong>
           <small title={projectName}>{projectName}</small>
@@ -192,6 +309,7 @@ export function ProjectGit({
         <FileActionKey
           label="О репозитории"
           icon="help"
+          disabled={!git?.repository}
           aria-pressed={section === "info"}
           onClick={() => openSection("info")}
         />
@@ -204,117 +322,228 @@ export function ProjectGit({
         <FileActionKey label="Закрыть Git" icon="close" onClick={() => dismiss(onBack)} />
       </header>
       <div className="git-source-bar">
-        <button type="button" className="secondary" onClick={() => openSection("branches")}>
-          <Icon name="branch" size={17} />
-          <span>{git?.detached ? "Отдельный коммит" : (git?.branch ?? "Git")}</span>
-          <Icon name="chevron" size={14} />
-        </button>
-        <small>
-          {git?.upstream
-            ? `${git.upstream} · ↑ ${git.ahead ?? 0} · ↓ ${git.behind ?? 0}`
-            : git?.repository
-              ? "Upstream не задан"
-              : ""}
-        </small>
-        <FileActionKey
-          label="Отправить коммиты"
-          icon="upload"
-          disabled={!git?.repository || !git.branch || busy}
-          onClick={() => launch("push")}
-        />
-        <FileActionKey
-          label="Доставка"
-          icon="branch"
-          onClick={() => openProjectDelivery({ projectId, projectName })}
-        />
-      </div>
-      <nav className="git-section-tabs" aria-label="Информация Git">
-        {(
-          [
-            ["changes", "Изменения"],
-            ["history", "История"],
-            ["branches", "Ветки"],
-            ["releases", "Релизы"],
-          ] as const
-        ).map(([id, label]) => (
+        {git?.repository && (
           <button
             type="button"
-            key={id}
-            aria-pressed={section === id}
-            onClick={() => openSection(id)}
+            className="git-branch"
+            onClick={() => openSection("branches")}
+            title={`Ветки · ${branchName}${git.upstream ? ` → ${git.upstream}` : ""}`}
+            aria-label={
+              git.upstream
+                ? `${branchName} → ${git.upstream} · впереди ${git.ahead ?? "—"}, позади ${git.behind ?? "—"}`
+                : branchName
+            }
           >
-            {label}
-            {id === "changes" && !!git?.changes.length && <small>{git.changes.length}</small>}
+            <Icon name="branch" size={18} />
+            <span>
+              <strong>{branchName}</strong>
+              <small>{git.upstream || "Без upstream"}</small>
+            </span>
+            {git.upstream && (
+              <span className="git-distance" title="Впереди / позади upstream">
+                <span>↑ {git.ahead ?? "—"}</span>
+                <span>↓ {git.behind ?? "—"}</span>
+              </span>
+            )}
+            <Icon name="chevron" size={16} />
           </button>
-        ))}
-      </nav>
+        )}
+        <div className="git-actions">
+          {reviewThread && git?.repository && (
+            <button
+              type="button"
+              className="secondary"
+              aria-label="Проверка кода"
+              title="Проверка кода в Codex"
+              disabled={busy}
+              onClick={() =>
+                setReview({
+                  threadId: reviewThread.id,
+                  target:
+                    section === "history" && currentCommit
+                      ? { type: "commit", sha: currentCommit.id }
+                      : section === "branches" && currentBranch
+                        ? { type: "baseBranch", branch: currentBranch.name }
+                        : { type: "uncommittedChanges" },
+                })
+              }
+            >
+              <Icon name="search" size={17} />
+              Ревью
+            </button>
+          )}
+          {git?.repository && (
+            <button
+              type="button"
+              className="secondary"
+              aria-label="Отправить коммиты"
+              title="Отправить коммиты"
+              disabled={!git.branch || busy}
+              onClick={() => launch("push")}
+            >
+              <Icon name="upload" size={17} />
+              Push
+            </button>
+          )}
+          <button
+            type="button"
+            className="secondary"
+            onClick={() => openProjectDelivery({ projectId, projectName })}
+          >
+            <Icon name="package" size={17} />
+            Доставка
+          </button>
+        </div>
+      </div>
+      {git?.repository && (
+        <nav className="git-section-tabs" aria-label="Информация Git">
+          {(
+            [
+              ["changes", "Изменения"],
+              ["history", "История"],
+              ["branches", "Ветки"],
+              ["releases", "Релизы"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              type="button"
+              key={id}
+              aria-pressed={section === id}
+              onClick={() => openSection(id)}
+            >
+              <span>{label}</span>
+              {id === "changes" && !!git?.changes.length && <small>{git.changes.length}</small>}
+            </button>
+          ))}
+        </nav>
+      )}
       {error && (
         <p className="notice" role="alert">
           {error}
         </p>
       )}
       {!git && busy && (
-        <p role="status">
+        <p className="git-information" role="status">
           <span className="spinner" /> Читаю Git…
         </p>
       )}
       {git && !git.repository && (
-        <p className="inspector-empty">В этой папке нет Git-репозитория.</p>
+        <div className="git-information">
+          <Empty title="В этой папке нет Git-репозитория" hint="Файлы проекта доступны без Git." />
+          <FileActionKey
+            label="Файлы проекта"
+            compact={false}
+            icon="folder"
+            onClick={() => onOpenFiles("")}
+          />
+        </div>
       )}
       {git?.repository &&
         (["changes", "history", "branches"].includes(section) ? (
           <div className="git-workspace" data-detail={phoneDetail}>
             <aside className="git-side">
               <header className="git-list-heading">
-                {section === "changes"
-                  ? "Рабочая копия"
-                  : section === "history"
-                    ? "Последние коммиты"
-                    : "Ветки"}
+                {section === "changes" && filter !== null ? (
+                  <>
+                    <input
+                      type="search"
+                      aria-label="Поиск по пути файла"
+                      placeholder="Имя или путь"
+                      value={filter}
+                      autoFocus
+                      onChange={(e) => setFilter(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setFilter(null);
+                        }
+                      }}
+                    />
+                    <small>
+                      {changes.length}/{git.changes.length}
+                    </small>
+                    <FileActionKey
+                      label="Закрыть поиск по пути"
+                      icon="close"
+                      onClick={() => setFilter(null)}
+                    />
+                  </>
+                ) : (
+                  <>
+                    <strong>
+                      {section === "changes"
+                        ? "Рабочая копия"
+                        : section === "history"
+                          ? "Коммиты"
+                          : "Ветки"}
+                    </strong>
+                    <small>
+                      {section === "changes"
+                        ? git.changes.length
+                        : section === "history"
+                          ? git.commits.length
+                          : repository?.branches.length}
+                    </small>
+                    {section === "changes" && !!git.changes.length && (
+                      <FileActionKey
+                        label="Найти файл"
+                        icon="search"
+                        onClick={() => setFilter("")}
+                      />
+                    )}
+                  </>
+                )}
               </header>
-              <div className="git-entries">
+              <div className="git-entries" key={section} ref={entries}>
                 {section === "changes" &&
-                  git.changes.map((c) => (
-                    <div key={c.path} className="git-entry" data-selected={c.path === selected}>
-                      <label className="git-check">
-                        <input
-                          type="checkbox"
-                          aria-label={`Включить ${c.path} в коммит`}
-                          checked={paths.includes(c.path)}
-                          disabled={c.path.endsWith("/")}
-                          onChange={(e) =>
-                            persist({
-                              ...draft,
-                              paths: e.target.checked
-                                ? [...new Set([...draft.paths, c.path])]
-                                : draft.paths.filter((p) => p !== c.path),
-                            })
-                          }
-                        />
-                      </label>
-                      <button
-                        type="button"
-                        aria-pressed={c.path === selected}
-                        title={c.path}
-                        onClick={() => {
-                          setSelected(c.path);
-                          setStaged(c.working === " " && c.index !== " " && c.index !== "?");
-                          setPhoneDetail(true);
-                        }}
-                      >
-                        <span>
-                          <strong>{c.path.split("/").filter(Boolean).at(-1)}</strong>
-                          <small>{c.path.split("/").slice(0, -1).join("/") || "Корень"}</small>
-                        </span>
-                        <code title="Индекс / рабочая копия">
-                          {c.index}
-                          {c.working}
-                        </code>
-                      </button>
-                    </div>
-                  ))}
+                  changes.map((c) => {
+                    const { name, directory } = pathParts(c.path);
+                    const status = describeChange(c);
+                    return (
+                      <div key={c.path} className="git-entry" data-selected={c.path === selected}>
+                        {commitChoice(c.path)}
+                        <button
+                          type="button"
+                          aria-pressed={c.path === selected}
+                          title={c.path}
+                          aria-label={`${c.path} · ${status}`}
+                          onClick={() => selectChange(c)}
+                        >
+                          <span>
+                            <strong>
+                              {name}
+                              {c.path.endsWith("/") && "/"}
+                            </strong>
+                            <small>{c.path.includes("/") ? directory : shortStatus(c)}</small>
+                          </span>
+                          <code
+                            className="git-status-code"
+                            title={status}
+                            data-conflict={isConflict(c)}
+                          >
+                            <span data-code={c.index}>{c.index.trim() || "·"}</span>
+                            <span data-code={c.working}>{c.working.trim() || "·"}</span>
+                          </code>
+                        </button>
+                      </div>
+                    );
+                  })}
+                {section === "changes" && !!git.changes.length && !!query && !changes.length && (
+                  <Empty
+                    icon="search"
+                    title="Совпадений нет"
+                    hint="Попробуй часть имени или пути."
+                  />
+                )}
                 {section === "changes" && !git.changes.length && (
-                  <p className="inspector-empty">Нет изменений файлов.</p>
+                  <Empty
+                    icon={clean ? "check" : "file"}
+                    title={clean ? "Нет изменений" : "Нет доступных изменений"}
+                  />
+                )}
+                {section === "changes" && !!git.hiddenCount && (
+                  <p className="muted">Скрыто служебных путей — {git.hiddenCount}</p>
                 )}
                 {section === "history" &&
                   git.commits.map((c) => (
@@ -332,13 +561,14 @@ export function ProjectGit({
                           <strong>{c.subject}</strong>
                           <small>
                             {c.id} · {new Date(c.date).toLocaleDateString("ru")}
+                            {c.author && ` · ${c.author}`}
                           </small>
                         </span>
                       </button>
                     </div>
                   ))}
                 {section === "history" && !git.commits.length && (
-                  <p className="inspector-empty">Коммитов пока нет.</p>
+                  <Empty icon="history" title="Коммитов пока нет" />
                 )}
                 {section === "branches" &&
                   repository?.branches.map((b) => (
@@ -364,28 +594,45 @@ export function ProjectGit({
                 {section === "branches" && !repository && !repositoryError && (
                   <p role="status">Читаю ветки…</p>
                 )}
+                {section === "branches" &&
+                  repository &&
+                  !repositoryError &&
+                  !repository.branches.length && <Empty icon="branch" title="Веток пока нет" />}
               </div>
               <div className="git-commit-form" hidden={section !== "changes"}>
-                <label>
-                  Описание коммита
+                <button
+                  className="git-commit-toggle"
+                  type="button"
+                  aria-expanded={writing}
+                  onClick={() => setWriting(!writing)}
+                >
+                  <Icon name="chevron" size={16} />
+                  <strong>Коммит</strong>
+                  <small>
+                    Выбрано {paths.length} из {available.size}
+                  </small>
+                </button>
+                <div hidden={!writing} className="git-commit-input">
                   <AutoTextarea
+                    aria-label="Описание коммита"
+                    placeholder="Описание коммита"
                     value={draft.message}
                     maxLength={2000}
                     onChange={(e) => persist({ ...draft, message: e.target.value })}
                   />
-                </label>
-                <small>
-                  Выбрано {paths.length} из {git.changes.length}
-                </small>
-                <button
-                  type="button"
-                  className="primary"
-                  disabled={!paths.length || !draft.message.trim() || !git.branch || busy}
-                  onClick={() => launch("commit")}
-                >
-                  <Icon name="check" size={16} />
-                  Проверить коммит
-                </button>
+                  {query && changes.filter((c) => checked.has(c.path)).length < paths.length && (
+                    <small>В коммит войдут и отмеченные файлы вне поиска.</small>
+                  )}
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={!paths.length || !draft.message.trim() || !git.branch || busy}
+                    onClick={() => launch("commit")}
+                  >
+                    <Icon name="check" size={16} />
+                    Проверить коммит
+                  </button>
+                </div>
               </div>
             </aside>
             <PanelDivider
@@ -404,7 +651,7 @@ export function ProjectGit({
                   label="К списку Git"
                   icon="back"
                   className="git-phone-back"
-                  onClick={() => setPhoneDetail(false)}
+                  onClick={returnToList}
                 />
                 <div>
                   <strong
@@ -417,19 +664,38 @@ export function ProjectGit({
                     }
                   >
                     {section === "changes"
-                      ? selected.split("/").filter(Boolean).at(-1) || "Рабочая копия"
+                      ? activePath.name || "Рабочая копия"
                       : section === "history"
                         ? (currentCommit?.subject ?? "История")
                         : branch || "Ветки"}
                   </strong>
                   <small>
                     {section === "changes"
-                      ? selected.split("/").slice(0, -1).join("/")
+                      ? selected && activePath.directory
                       : section === "history"
                         ? currentCommit?.id
                         : currentBranch?.upstream}
                   </small>
                 </div>
+                {section === "changes" && position >= 0 && changes.length > 1 && (
+                  <div className="git-file-step">
+                    <FileActionKey
+                      label="Предыдущий файл"
+                      icon="back"
+                      disabled={!position}
+                      onClick={() => stepChange(-1)}
+                    />
+                    <small>
+                      {position + 1}/{changes.length}
+                    </small>
+                    <FileActionKey
+                      label="Следующий файл"
+                      icon="chevron"
+                      disabled={position === changes.length - 1}
+                      onClick={() => stepChange(1)}
+                    />
+                  </div>
+                )}
                 {section === "changes" && selected && (
                   <FileActionKey
                     label="Открыть в Файлах"
@@ -438,59 +704,45 @@ export function ProjectGit({
                   />
                 )}
               </header>
-              <div className="git-detail-scroll">
-                {section === "changes" && selected && !selected.endsWith("/") && (
-                  <>
-                    <div className="git-diff-tools">
-                      <div className="git-diff-source">
-                        <button
-                          type="button"
-                          aria-pressed={!staged}
-                          onClick={() => setStaged(false)}
-                        >
-                          Рабочая копия
-                        </button>
-                        <button type="button" aria-pressed={staged} onClick={() => setStaged(true)}>
-                          Индекс
-                        </button>
-                      </div>
-                      <FileActionKey
-                        label={paired ? "Разница одним списком" : "Разница рядом"}
-                        icon="panel-right"
-                        aria-pressed={paired}
-                        onClick={() => setPaired((v) => !v)}
-                      />
-                      {diff && <CopyButton text={diff.text} label="Копировать diff" />}
-                    </div>
-                    {change?.previousPath && (
-                      <p className="muted">Прежнее имя: {change.previousPath}</p>
-                    )}
-                    {diffError && (
-                      <p className="notice" role="alert">
-                        {diffError}
-                      </p>
-                    )}
-                    {!diff && !diffError && (
-                      <p role="status">
-                        <span className="spinner" /> Читаю diff…
-                      </p>
-                    )}
-                    {diff &&
-                      (diff.text ? (
-                        <GitDiff text={diff.text} paired={paired} />
-                      ) : (
-                        <p className="inspector-empty">
-                          Нет текстового diff. Содержимое можно открыть в Файлах.
-                        </p>
-                      ))}
-                    {diff?.truncated && <small>Показано начало diff — 256 КБ</small>}
-                  </>
+              <div
+                className="git-detail-scroll"
+                key={section === "changes" ? selected : section === "history" ? commit : branch}
+              >
+                {section === "changes" && change && !selected.endsWith("/") && (
+                  <ChangeDiff
+                    key={JSON.stringify([base, selected, staged, revision])}
+                    base={base}
+                    change={change}
+                    staged={staged}
+                    paired={paired}
+                    onStaged={(value) => setSelection({ path: selected, staged: value })}
+                    onPair={() => setPaired((v) => !v)}
+                    choice={commitChoice(selected, true)}
+                  />
                 )}
                 {section === "changes" && selected.endsWith("/") && (
-                  <p>Папку можно открыть в общем файловом менеджере.</p>
+                  <Empty
+                    icon="folder"
+                    title="Папка"
+                    hint="Открой папку в Файлах, чтобы посмотреть содержимое."
+                  />
                 )}
                 {section === "changes" && !selected && (
-                  <p className="inspector-empty">Рабочая копия без изменений.</p>
+                  <Empty
+                    icon={clean ? "check" : "file"}
+                    title={clean ? "Рабочая копия без изменений" : "Нет доступных файлов"}
+                    hint={clean ? "Новые изменения появятся здесь после обновления." : undefined}
+                  />
+                )}
+                {section === "history" && !currentCommit && (
+                  <Empty
+                    icon="history"
+                    title="История пуста"
+                    hint="Здесь появятся последние коммиты проекта."
+                  />
+                )}
+                {section === "branches" && !currentBranch && repository && !repositoryError && (
+                  <Empty icon="branch" title="Нет локальных веток для просмотра" />
                 )}
                 {section === "history" && currentCommit && (
                   <div className="git-commit-detail">
@@ -522,7 +774,11 @@ export function ProjectGit({
                     <p>
                       {currentBranch.current ? "Текущая ветка рабочей копии" : "Локальная ветка"}
                     </p>
-                    <p>{currentBranch.upstream || "Upstream не задан"}</p>
+                    <p>
+                      {currentBranch.upstream
+                        ? `Upstream · ${currentBranch.upstream}`
+                        : "Upstream не задан"}
+                    </p>
                     {!!repository?.tags.length && (
                       <details>
                         <summary>Теги · {repository.tags.length}</summary>
@@ -542,15 +798,31 @@ export function ProjectGit({
         ) : (
           <div className="git-information">
             {section === "info" && (
-              <div className="git-information-actions">
-                <FileActionKey
-                  compact={false}
-                  label="Файлы рабочей копии"
-                  icon="folder"
-                  onClick={() => onOpenFiles("")}
-                />
-                <GitHubFilesButton projectId={projectId} projectName={projectName} />
-              </div>
+              <>
+                <div className="git-repository-context">
+                  <Icon name="repository" />
+                  <div>
+                    <strong>{repositoryName || projectName}</strong>
+                    {repositoryName && repositoryName !== projectName && (
+                      <small>{projectName}</small>
+                    )}
+                    <small>
+                      {branchName}
+                      {git.upstream && ` → ${git.upstream}`}
+                    </small>
+                    {repository?.subdirectory && <small>{repository.subdirectory}</small>}
+                  </div>
+                </div>
+                <div className="git-information-actions">
+                  <FileActionKey
+                    compact={false}
+                    label="Файлы рабочей копии"
+                    icon="folder"
+                    onClick={() => onOpenFiles("")}
+                  />
+                  <GitHubFilesButton projectId={projectId} projectName={projectName} />
+                </div>
+              </>
             )}
             <ProjectRepositoryView
               compact
@@ -565,6 +837,131 @@ export function ProjectGit({
             />
           </div>
         ))}
+      {reviewThread && review?.threadId === reviewThread.id && (
+        <GitReview
+          key={reviewThread.id}
+          projectId={projectId}
+          threadId={reviewThread.id}
+          title={reviewThread.title}
+          blocked={reviewThread.blocked}
+          review={review.target}
+          onClose={() => setReview(undefined)}
+        />
+      )}
     </dialog>
+  );
+}
+
+// Keyed by project, exact path, source and refresh so stale content cannot be
+// displayed or copied under a new selection, even before effect cleanup.
+function ChangeDiff({
+  base,
+  change,
+  staged,
+  paired,
+  onStaged,
+  onPair,
+  choice,
+}: {
+  base: string;
+  change: Change;
+  staged: boolean;
+  paired: boolean;
+  onStaged: (value: boolean) => void;
+  onPair: () => void;
+  choice: ReactNode;
+}) {
+  const [diff, setDiff] = useState<ProjectDiff | null>(null);
+  const [error, setError] = useState("");
+  const { path, previousPath } = change;
+  useEffect(() => {
+    const controller = new AbortController();
+    void api<ProjectDiff>(
+      `${base}/git/diff?path=${encodeURIComponent(path)}&staged=${staged ? 1 : 0}`,
+      { signal: controller.signal },
+    )
+      .then((value) => {
+        if (controller.signal.aborted) return;
+        if (value.path !== path || value.staged !== staged) {
+          setError("Ответ не соответствует выбранному файлу или источнику. Обнови Git.");
+          return;
+        }
+        setDiff(value);
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setError(messageOf(e));
+      });
+    return () => controller.abort();
+  }, [base, path, staged]);
+  return (
+    <>
+      <div className="git-diff-tools">
+        <div className="git-diff-source">
+          <button
+            type="button"
+            aria-pressed={!staged}
+            title="Рабочая копия относительно индекса"
+            onClick={() => onStaged(false)}
+          >
+            Рабочая копия
+          </button>
+          <button
+            type="button"
+            aria-pressed={staged}
+            title="Индекс относительно HEAD"
+            onClick={() => onStaged(true)}
+          >
+            Индекс
+          </button>
+        </div>
+        <FileActionKey
+          label={paired ? "Разница одним списком" : "Разница рядом"}
+          icon={paired ? "list" : "panel-right"}
+          aria-pressed={paired}
+          onClick={onPair}
+        />
+        {diff && <CopyButton text={diff.text} label="Копировать diff" />}
+      </div>
+      <div className="git-path-status">
+        <details>
+          <summary title="Показать полный путь">{describeChange(change)}</summary>
+          <span className="git-path">{path}</span>
+        </details>
+        {choice}
+        {previousPath && <span className="git-path">Прежнее имя — {previousPath}</span>}
+      </div>
+      {error && (
+        <p className="notice" role="alert">
+          {error}
+        </p>
+      )}
+      {!diff && !error && (
+        <p role="status">
+          <span className="spinner" /> Загружаю изменения…
+        </p>
+      )}
+      {diff &&
+        (diff.text ? (
+          <GitDiff text={diff.text} paired={paired} truncated={diff.truncated} />
+        ) : (
+          <Empty
+            icon="file"
+            title={
+              staged
+                ? "Нет текстовых изменений в индексе"
+                : "Нет текстовых изменений в рабочей копии"
+            }
+            hint={
+              change.index === "?"
+                ? "Git ещё не отслеживает файл. Открой его в Файлах."
+                : staged && change.working.trim()
+                  ? "Проверь вкладку «Рабочая копия»."
+                  : !staged && change.index.trim()
+                    ? "Проверь вкладку «Индекс»."
+                    : undefined
+            }
+          />
+        ))}
+    </>
   );
 }

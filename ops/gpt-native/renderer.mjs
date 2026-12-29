@@ -1,5 +1,6 @@
 import {nativeRichContent} from './public-rich.mjs';
 import {nativeFailure} from './failure.mjs';
+import {nativeAppPage} from './pipe.mjs';
 import {nativeModule} from './compatibility.mjs';
 import {nativeOperation} from './renderer-operation.mjs';
 import {nativeWorkspace} from './renderer-workspace.mjs';
@@ -162,7 +163,7 @@ export class NativeRendererReader {
    const pages = JSON.parse(raw);
    if (!Array.isArray(pages) || pages.length > 32) throw Error('NATIVE_INVALID_TARGETS');
    const matches = [];
-   for (const page of pages.filter(p => p.type === 'page' && p.url === 'app://-/index.html')) {
+   for (const page of pages.filter(nativeAppPage)) {
     if (await evaluate(page.webSocketDebuggerUrl, guard, signal) === true) matches.push(page);
    }
    if (matches.length !== 1) throw Error('NATIVE_WINDOW_AMBIGUOUS');

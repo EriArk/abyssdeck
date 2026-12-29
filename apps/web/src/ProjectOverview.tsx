@@ -27,6 +27,16 @@ import { SharedProjectsButton } from "./TeamProjectsHost";
 import { WindowScope } from "./WindowHeading";
 import { reviewLabels } from "./WorkReviewLink";
 import "./project-overview.css";
+
+// Clamp only the caption. Status, availability and the actual navigation target stay intact.
+function OverviewTitle({ children }: { children: string }) {
+  return (
+    <bdi className="overview-title" title={children}>
+      {children}
+    </bdi>
+  );
+}
+
 export function ProjectOverview({
   scope,
   onTarget,
@@ -136,13 +146,10 @@ export function ProjectOverview({
         unread: false,
       })
     : null;
-  const threadButton = (t: {
-    id: string;
-    title: string;
-    status: string;
-    active: boolean;
-    unread: boolean;
-  }) => (
+  const otherThreads = threads.filter(
+    (t) => t.id !== currentRow?.id && !current?.history.some((h) => h.threadId === t.id),
+  );
+  const threadButton = (t: Omit<OverviewThread, "updatedAt">, isCurrent = false) => (
     <button
       type="button"
       className="overview-row"
@@ -162,7 +169,8 @@ export function ProjectOverview({
     >
       <Icon name="chat" />
       <span>
-        {t.title}
+        <OverviewTitle>{t.title}</OverviewTitle>
+        {isCurrent && <small className="overview-current-label">Текущий чат</small>}
         {t.status === "unknown" && <small>Статус неизвестен</small>}
       </span>
       <ActivityBadge
@@ -174,17 +182,18 @@ export function ProjectOverview({
     </button>
   );
   return (
-    <WindowScope label={"Проект · " + scope.name}>
+    <WindowScope label={`Проект · ${scope.name}`}>
       <section className="project-overview pane" aria-label={`Обзор проекта ${scope.name}`}>
         <header className="project-overview-heading">
           <div>
-            <small>Обзор проекта</small>
-            <h1>{scope.name}</h1>
+            <small>{scope.client === "codex" ? "Codex" : "GPT"} · Обзор проекта</small>
+            <h1 title={scope.name}>{scope.name}</h1>
           </div>
           <button
             type="button"
             className="icon-button"
             aria-label="Обновить обзор проекта"
+            title="Обновить обзор проекта"
             onClick={() => setRevision((v) => v + 1)}
           >
             <Icon name="refresh" />
@@ -194,6 +203,7 @@ export function ProjectOverview({
               type="button"
               className="icon-button panel-close"
               aria-label="Закрыть обзор проекта"
+              title="Закрыть обзор проекта"
               onClick={onClose}
             >
               <Icon name="close" />
@@ -217,6 +227,7 @@ export function ProjectOverview({
                 target=".overview-context"
                 peer=".overview-main"
                 storageKey="overview-context"
+                variable="--overview-context-width"
                 label="Ширина сведений о проекте"
                 min={240}
                 max={540}
@@ -237,48 +248,45 @@ export function ProjectOverview({
                   </header>
                   {currentRow ? (
                     <>
-                      <small className="overview-current-label">Текущий чат</small>
-                      {threadButton(currentRow)}
+                      {threadButton(currentRow, true)}
                       <button type="button" className="secondary" onClick={() => setRotation(true)}>
                         <Icon name="history" size={18} />
                         Продолжить в новом чате
                       </button>
                       {!!current?.history.length && (
                         <details className="overview-chat-history">
-                          <summary>Предыдущие чаты · {current.history.length}</summary>
-                          {current.history.map((t) =>
-                            threadButton({
-                              ...t,
+                          <summary>
+                            Предыдущие чаты · {current.history.length}
+                            <Icon name="chevron" size={16} />
+                          </summary>
+                          {current.history.map((t) => {
+                            const known = threads.find((row) => row.id === t.threadId);
+                            return threadButton({
                               id: t.threadId,
-                              status: "idle",
-                              active: false,
-                              unread: false,
-                            }),
-                          )}
+                              title: t.title,
+                              status: known?.status ?? "idle",
+                              active: known?.active ?? false,
+                              unread: known?.unread ?? false,
+                            });
+                          })}
                         </details>
                       )}
-                      {threads.some(
-                        (t) =>
-                          t.id !== currentRow.id &&
-                          !current?.history.some((h) => h.threadId === t.id),
-                      ) && (
+                      {otherThreads.length > 0 && (
                         <details className="overview-chat-history">
-                          <summary>Другие чаты</summary>
-                          {threads
-                            .filter(
-                              (t) =>
-                                t.id !== currentRow.id &&
-                                !current?.history.some((h) => h.threadId === t.id),
-                            )
-                            .slice(0, 10)
-                            .map(threadButton)}
+                          <summary>
+                            Другие чаты
+                            <Icon name="chevron" size={16} />
+                          </summary>
+                          {otherThreads.slice(0, 10).map((thread) => threadButton(thread))}
                         </details>
                       )}
                     </>
                   ) : (
                     <>
                       {current?.explicit && (
-                        <p className="muted">Рабочий чат недоступен. Выбери другой.</p>
+                        <p className="muted">
+                          Рабочий чат недоступен.{threads.length > 0 && " Выбери другой."}
+                        </p>
                       )}
                       {threads.slice(0, 4).map((t) => (
                         <div className="overview-current-repair" key={t.id}>
@@ -288,7 +296,8 @@ export function ProjectOverview({
                               type="button"
                               className="icon-button"
                               disabled={opening}
-                              aria-label={"Сделать рабочим: " + t.title}
+                              aria-label={`Сделать рабочим: ${t.title}`}
+                              title="Сделать рабочим чатом"
                               onClick={async () => {
                                 if (opening) return;
                                 setOpening(true);
@@ -325,7 +334,9 @@ export function ProjectOverview({
                       ))}
                     </>
                   )}
-                  {!threads.length && <p className="muted">Пока нет диалогов.</p>}
+                  {!currentRow && !current?.explicit && !threads.length && (
+                    <p className="muted">Пока нет диалогов.</p>
+                  )}
                   {onNew && !currentRow && (
                     <button type="button" className="secondary" onClick={onNew}>
                       <Icon name="plus" />
@@ -333,37 +344,6 @@ export function ProjectOverview({
                     </button>
                   )}
                 </section>
-                {scope.client === "codex" && <ProjectChatLogs projectId={scope.projectId} />}
-                {!!data.reviews?.length && (
-                  <section className="overview-card" aria-label="Приёмка работы">
-                    <header>
-                      <h2>Приёмка</h2>
-                      <button
-                        type="button"
-                        className="icon-button"
-                        aria-label="Все приёмки проекта"
-                        onClick={() => onNotebook({ scope, mode: "reviews" })}
-                      >
-                        <Icon name="chevron" />
-                      </button>
-                    </header>
-                    {data.reviews.map((r) => (
-                      <button
-                        type="button"
-                        className="overview-row"
-                        key={r.id}
-                        onClick={() => onNotebook({ scope, mode: "reviews", itemId: r.id })}
-                      >
-                        <Icon name={r.state === "accepted" ? "check" : "plan"} size={18} />
-                        <span>
-                          <strong>{r.title}</strong>
-                          <small>{reviewLabels[r.state]}</small>
-                        </span>
-                        <Icon name="chevron" size={16} />
-                      </button>
-                    ))}
-                  </section>
-                )}
                 <section className="overview-card overview-next" aria-label="Дальше">
                   <header>
                     <h2>Дальше</h2>
@@ -415,6 +395,36 @@ export function ProjectOverview({
                     </div>
                   )}
                 </section>
+                {!!data.reviews?.length && (
+                  <section className="overview-card" aria-label="Приёмка работы">
+                    <header>
+                      <h2>Приёмка</h2>
+                      <button
+                        type="button"
+                        className="icon-button"
+                        aria-label="Все приёмки проекта"
+                        onClick={() => onNotebook({ scope, mode: "reviews" })}
+                      >
+                        <Icon name="chevron" />
+                      </button>
+                    </header>
+                    {data.reviews.map((r) => (
+                      <button
+                        type="button"
+                        className="overview-row"
+                        key={r.id}
+                        onClick={() => onNotebook({ scope, mode: "reviews", itemId: r.id })}
+                      >
+                        <Icon name={r.state === "accepted" ? "check" : "plan"} size={18} />
+                        <span>
+                          <OverviewTitle>{r.title}</OverviewTitle>
+                          <small>{reviewLabels[r.state]}</small>
+                        </span>
+                        <Icon name="chevron" size={16} />
+                      </button>
+                    ))}
+                  </section>
+                )}
                 {!!data.tasks.length && (
                   <section className="overview-card" aria-label="Текущие задачи">
                     <header>
@@ -433,7 +443,7 @@ export function ProjectOverview({
                       >
                         <span className="task-circle" />
                         <span>
-                          {t.title}
+                          <OverviewTitle>{t.title}</OverviewTitle>
                           <small>
                             {t.status === "doing"
                               ? "В работе"
@@ -476,7 +486,7 @@ export function ProjectOverview({
                       >
                         <Icon name="plan" />
                         <span>
-                          {p.title}
+                          <OverviewTitle>{p.title}</OverviewTitle>
                           <small>
                             {p.checked}/{p.total}
                             {p.status === "done" ? " · Выполнен" : ""}
@@ -542,12 +552,13 @@ export function ProjectOverview({
                               size={28}
                             />
                           )}
-                          <span>{result.title}</span>
+                          <OverviewTitle>{result.title}</OverviewTitle>
                         </button>
                       ))}
                     </div>
                   </section>
                 )}
+                {scope.client === "codex" && <ProjectChatLogs projectId={scope.projectId} />}
               </div>
               <div className="overview-context">
                 <section className="overview-card overview-project" aria-label="Проект">
@@ -571,7 +582,11 @@ export function ProjectOverview({
                     </button>
                   </div>
                   <details>
-                    <summary>Контекст и настройки</summary>
+                    <summary>
+                      Контекст и настройки
+                      <Icon name="chevron" size={16} />
+                    </summary>
+                    <bdi className="overview-project-name">{scope.name}</bdi>
                     {scope.client === "codex" && (
                       <AgentProfileButton projectId={scope.projectId} name={scope.name} />
                     )}
@@ -609,12 +624,13 @@ export function ProjectOverview({
                         type="button"
                         className="overview-row"
                         key={p.id}
+                        data-unavailable={p.target.availability === "missing"}
                         disabled={opening || p.target.availability === "missing"}
                         onClick={() => void open(p.target)}
                       >
                         <Icon name="pin" size={16} />
                         <span>
-                          {p.target.title}
+                          <OverviewTitle>{p.target.title}</OverviewTitle>
                           {p.target.availability === "missing" && (
                             <small>Источник недоступен</small>
                           )}
@@ -635,7 +651,9 @@ export function ProjectOverview({
                         onClick={() => onNotebook({ scope, itemId: n.id })}
                       >
                         <Icon name="file" size={16} />
-                        <span>{n.title}</span>
+                        <span>
+                          <OverviewTitle>{n.title}</OverviewTitle>
+                        </span>
                       </button>
                     ))}
                   {!data.pins.length && !data.notes.length && (
@@ -677,7 +695,7 @@ export function ProjectOverview({
                       <div className="overview-machine">
                         <Icon name="remote" />
                         <div>
-                          <strong>{data.machine.name}</strong>
+                          <OverviewTitle>{data.machine.name}</OverviewTitle>
                           <p>
                             {data.machine.checkedAt
                               ? `${data.machine.stale ? "Прошлая проверка" : "Проверено"}: ${date(data.machine.checkedAt)}`
@@ -703,10 +721,10 @@ export function ProjectOverview({
                       </div>
                     )}
                     {onFiles && (
-                      <DeliveryButton projectId={scope.projectId} projectName={scope.name} />
-                    )}
-                    {onFiles && (
-                      <GuiPreviewButton projectId={scope.projectId} projectName={scope.name} />
+                      <div className="workspace-actions overview-system-actions">
+                        <DeliveryButton projectId={scope.projectId} projectName={scope.name} />
+                        <GuiPreviewButton projectId={scope.projectId} projectName={scope.name} />
+                      </div>
                     )}
                     {onFiles && (
                       <button type="button" className="overview-row" onClick={onFiles}>
@@ -719,13 +737,19 @@ export function ProjectOverview({
                       <button type="button" className="overview-row" onClick={onGit}>
                         <Icon name="branch" />
                         <span>
-                          {data.git
-                            ? data.git.repository
-                              ? `${data.git.branch ?? (data.git.detached ? "Detached HEAD" : "Git")} · ${data.git.dirty ? `Изменено: ${data.git.changed}` : "Без изменений"}`
-                              : "Папка без Git"
-                            : "Git проекта"}
+                          <OverviewTitle>
+                            {data.git
+                              ? data.git.repository
+                                ? (data.git.branch ?? (data.git.detached ? "Detached HEAD" : "Git"))
+                                : "Папка без Git"
+                              : "Git проекта"}
+                          </OverviewTitle>
                           {data.git && (
                             <small>
+                              {data.git.repository &&
+                                (data.git.dirty
+                                  ? `Изменено: ${data.git.changed} · `
+                                  : "Без изменений · ")}
                               {data.git.stale ? "Прошлая проверка" : "Проверено"}:{" "}
                               {date(data.git.checkedAt)}
                             </small>

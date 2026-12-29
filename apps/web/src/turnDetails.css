@@ -104,33 +104,3 @@
 .context-usage p {
   margin: 4px 0;
 }
-.native-inventory {
-  padding: 12px 0;
-  border-block: 1px solid var(--line);
-}
-.native-inventory > summary {
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  cursor: pointer;
-}
-.native-inventory ul {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-}
-.native-inventory li {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  padding: 10px 0;
-  border-block-end: 1px solid var(--line);
-  overflow-wrap: anywhere;
-}
-.native-inventory li p {
-  flex-basis: 100%;
-  margin: 0;
-}
-.native-inventory section {
-  margin-block: 16px;
-}

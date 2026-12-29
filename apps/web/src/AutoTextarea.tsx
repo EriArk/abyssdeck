@@ -6,7 +6,7 @@ import {
   useRef,
 } from "react";
 
-/** One multiline input policy across chat, dialogs and forms: four to eight visual lines. */
+/** Four to eight visual lines by default. The short-viewport chat layout sets its own limits. */
 export const AutoTextarea = forwardRef<
   HTMLTextAreaElement,
   TextareaHTMLAttributes<HTMLTextAreaElement>
@@ -47,10 +47,12 @@ export const AutoTextarea = forwardRef<
     document.body.append(mirror);
     const line = parseFloat(css.lineHeight) || mirror.scrollHeight - padding;
     mirror.value = field.value || " ";
-    const lines = Math.max(4, Math.ceil((mirror.scrollHeight - padding - 1) / line));
+    const minimum = Number.parseInt(css.getPropertyValue("--composer-min-lines"), 10) || 4;
+    const maximum = Number.parseInt(css.getPropertyValue("--composer-max-lines"), 10) || 8;
+    const lines = Math.max(minimum, Math.ceil((mirror.scrollHeight - padding - 1) / line));
     mirror.remove();
-    field.style.height = `${Math.min(8, lines) * line + padding + border}px`;
-    field.style.overflowY = lines > 8 ? "auto" : "hidden";
+    field.style.height = `${Math.min(maximum, lines) * line + padding + border}px`;
+    field.style.overflowY = lines > maximum ? "auto" : "hidden";
   }, []);
   useLayoutEffect(measure);
   useLayoutEffect(() => {
@@ -70,6 +72,7 @@ export const AutoTextarea = forwardRef<
     });
     const fonts = () => measure();
     window.addEventListener("workspace-scale-change", fonts);
+    window.addEventListener("workspace-chat-height", fonts);
     document.fonts.addEventListener("loadingdone", fonts);
     return () => {
       active = false;
@@ -77,6 +80,7 @@ export const AutoTextarea = forwardRef<
       cancelAnimationFrame(frame);
       document.fonts.removeEventListener("loadingdone", fonts);
       window.removeEventListener("workspace-scale-change", fonts);
+      window.removeEventListener("workspace-chat-height", fonts);
     };
   }, [measure]);
   return (

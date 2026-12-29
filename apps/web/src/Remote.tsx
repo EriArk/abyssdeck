@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { accountLocalStorage as localStorage, workspaceUrl } from "./accountStorage.ts";
 import { api, messageOf } from "./api";
 import { Icon } from "./icons";
 import { RemotePaste } from "./RemotePaste";
 import type { ClipboardClient } from "./remoteClipboard";
 import { RemoteInput, type RemoteInputMode, type RemoteMouseState } from "./remoteInput";
+import { remoteDesktopSize } from "./remoteSize";
+import "./remote-tools.css";
 
 interface Display {
   getElement: () => HTMLElement;
@@ -70,8 +72,15 @@ function savedMode(profile: string): RemoteInputMode {
   } catch {}
   return profile === "phone" ? "trackpad" : "touch";
 }
+const modifierKeys = [
+  [0xffe3, "Ctrl"],
+  [0xffe9, "Alt"],
+  [0xffeb, "Win"],
+] as const;
+
 export function Remote({
   projectId,
+  machineName,
   threadId,
   visible,
   available,
@@ -81,6 +90,7 @@ export function Remote({
   onCollapse,
 }: {
   projectId: string;
+  machineName?: string;
   threadId: string;
   visible: boolean;
   available: boolean;
@@ -89,6 +99,8 @@ export function Remote({
   onBack: () => void;
   onCollapse?: () => void;
 }) {
+  const controlsId = useId(),
+    pasteId = useId();
   const host = useRef<HTMLDivElement>(null),
     inputHost = useRef<HTMLDivElement>(null),
     pane = useRef<HTMLElement>(null),
@@ -129,6 +141,7 @@ export function Remote({
     [touchMode, setTouchMode] = useState<RemoteInputMode>(() => savedMode(profile.current)),
     [keyboardActive, setKeyboardActive] = useState(false),
     [snapshotBusy, setSnapshotBusy] = useState(false),
+    [snapshotNotice, setSnapshotNotice] = useState<{ threadId: string; error?: string }>(),
     [held, setHeld] = useState<number[]>([]),
     [zoom, setZoom] = useState(1),
     [sensitivity, setSensitivity] = useState(1);
@@ -463,11 +476,9 @@ export function Remote({
           activeClient.sendKeyEvent(0, key);
           if (![0xffe3, 0xffe9, 0xffeb].includes(key)) release();
         };
-        scopedUrl.searchParams.set("width", String(Math.max(320, Math.round(surface.clientWidth))));
-        scopedUrl.searchParams.set(
-          "height",
-          String(Math.max(240, Math.round(surface.clientHeight))),
-        );
+        const desktop = remoteDesktopSize(surface.clientWidth, surface.clientHeight);
+        scopedUrl.searchParams.set("width", String(desktop.width));
+        scopedUrl.searchParams.set("height", String(desktop.height));
         client.connect(scopedUrl.searchParams.toString());
       })
       .catch((e) => {
@@ -527,8 +538,10 @@ export function Remote({
     setHeld([...modifiers.current]);
   };
   const snapshot = async () => {
-    const display = clientRef.current?.getDisplay();
+    const source = clientRef.current;
+    const display = source?.getDisplay();
     if (!display || !threadId) return;
+    setSnapshotNotice(undefined);
     setSnapshotBusy(true);
     try {
       await new Promise<void>((resolve) => display.flush(resolve));
@@ -538,9 +551,14 @@ export function Remote({
         body: { png: display.flatten().toDataURL("image/png").split(",")[1] },
       });
       onSnapshot();
-      setControls(false);
+      if (source === clientRef.current) {
+        // The modal covers the workspace notice. Keep its receipt with this chat.
+        if (full || onCollapse) setSnapshotNotice({ threadId });
+        setControls(false);
+      }
     } catch (e) {
-      setError(messageOf(e));
+      if (source === clientRef.current)
+        setSnapshotNotice({ threadId, error: messageOf(e) || "Не удалось сохранить снимок." });
     } finally {
       setSnapshotBusy(false);
     }
@@ -564,6 +582,59 @@ export function Remote({
     return () => document.removeEventListener("fullscreenchange", change);
   }, []);
   const connected = status === "connected";
+  useEffect(() => {
+    if (!snapshotNotice) return;
+    if (!connected || !requested || suspended || snapshotNotice.threadId !== threadId) {
+      setSnapshotNotice(undefined);
+      return;
+    }
+    if (snapshotNotice.error) return;
+    const timer = setTimeout(() => setSnapshotNotice(undefined), 3000);
+    return () => clearTimeout(timer);
+  }, [snapshotNotice, threadId, connected, requested, suspended]);
+  const notice =
+    connected &&
+    snapshotNotice?.threadId === threadId &&
+    (snapshotNotice.error ? (
+      <div className="remote-feedback" role="alert">
+        <span>{snapshotNotice.error}</span>
+        <button
+          type="button"
+          aria-label="Скрыть ошибку"
+          onClick={() => setSnapshotNotice(undefined)}
+        >
+          <Icon name="close" size={18} />
+        </button>
+      </div>
+    ) : (
+      <div className="remote-feedback" role="status">
+        <Icon name="check" size={18} />
+        Снимок сохранён в результатах
+      </div>
+    ));
+  const keyboardLabel = keyboardActive ? "Скрыть клавиатуру" : "Открыть клавиатуру";
+  const expandLabel = full ? "Свернуть Remote" : "Развернуть Remote";
+  const connectionStatus = !connected && (
+    <div className="remote-status" role="status">
+      {!controls && machineName && <strong>{machineName}</strong>}
+      {(status === "connecting" || status === "idle") && <span className="spinner" />}
+      <p>
+        {error || (status === "disconnected" ? "Соединение завершено" : "Подключаем рабочий стол…")}
+      </p>
+      {["error", "disconnected"].includes(status) && (
+        <button
+          type="button"
+          className="secondary"
+          onClick={() => {
+            attempts.current = 0;
+            setRetry((n) => n + 1);
+          }}
+        >
+          Подключиться снова
+        </button>
+      )}
+    </div>
+  );
   return (
     <section
       className={`remote-pane pane ${full ? "remote-expanded" : ""} ${requested ? "remote-session" : ""}`}
@@ -573,30 +644,40 @@ export function Remote({
       ref={pane}
     >
       {!requested ? (
-        <div key="remote-empty" className="empty-state remote-empty">
-          <button type="button" className="remote-fab" aria-label="Назад к чату" onClick={onBack}>
-            <Icon name="back" />
-          </button>
-          <div className="empty-symbol">
-            <Icon name="remote" size={32} />
+        <div key="remote-empty" className="remote-welcome remote-empty">
+          <div className="remote-card">
+            <div className="remote-control-heading">
+              <h2>Рабочий стол</h2>
+              <button
+                type="button"
+                className="remote-fab"
+                aria-label="Назад к чату"
+                title="Назад к чату"
+                onClick={onBack}
+              >
+                <Icon name="close" />
+              </button>
+            </div>
+            <div className="remote-panel-body">
+              {machineName && <strong>{machineName}</strong>}
+              <p>
+                {!available
+                  ? "Сейчас нельзя подключиться к этому компьютеру."
+                  : touchMode === "trackpad"
+                    ? "Двигай указатель пальцем. Коснись экрана, чтобы нажать."
+                    : "Нажимай прямо на экране пальцем или стилусом."}
+              </p>
+              <button
+                type="button"
+                className="primary"
+                disabled={!available}
+                onClick={() => setRequested(true)}
+              >
+                <Icon name="remote" />
+                Подключиться
+              </button>
+            </div>
           </div>
-          <span className="eyebrow">Рабочий стол</span>
-          <h2>Компьютер под рукой.</h2>
-          <p>
-            На телефоне — трекпад.
-            <br />
-            На планшете — касание и стилус.
-          </p>
-          <button
-            type="button"
-            className="primary"
-            disabled={!available}
-            onClick={() => setRequested(true)}
-          >
-            <Icon name="remote" />
-            Подключиться
-          </button>
-          <span className="small muted remote-help">Управление по защищённому соединению</span>
         </div>
       ) : (
         <>
@@ -612,267 +693,293 @@ export function Remote({
             />
             <span className="remote-cursor" ref={cursor} aria-hidden="true" />
           </div>
-          <div className="remote-topbar">
-            <button
-              type="button"
-              className="remote-fab"
-              aria-label="Назад к чату"
-              onClick={() => {
-                setRequested(false);
-                setFull(false);
-                if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
-                onBack();
-              }}
-            >
-              <Icon name="back" />
-            </button>
-            <span className="remote-connection-label">
-              <span
-                className={`status-dot ${connected ? "online" : status === "connecting" ? "checking" : "offline"}`}
-              />
-              {connected
-                ? "Подключено"
-                : status === "connecting"
-                  ? "Соединение…"
-                  : "Нет соединения"}
-            </span>
-          </div>
-          {!connected && (
-            <div className="remote-status" role="status">
-              {status === "connecting" && <span className="spinner" />}
-              <p>
-                {error ||
-                  (status === "disconnected" ? "Соединение завершено" : "Подключаем рабочий стол…")}
-              </p>
-              {["error", "disconnected"].includes(status) && (
-                <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => {
-                    attempts.current = 0;
-                    setRetry((n) => n + 1);
-                  }}
-                >
-                  Подключиться снова
-                </button>
+          <div className="remote-tools">
+            <div className="remote-topbar">
+              <button
+                type="button"
+                className="remote-fab"
+                aria-label="Назад к чату"
+                title="Назад к чату"
+                onClick={() => {
+                  setRequested(false);
+                  setFull(false);
+                  if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+                  onBack();
+                }}
+              >
+                <Icon name="back" />
+              </button>
+              {connected && (
+                <div className="remote-connection-label" role="status">
+                  {!controls && !pasteOpen && machineName && (
+                    <strong title={machineName}>{machineName}</strong>
+                  )}
+                  <span>
+                    <span className="status-dot online" />
+                    Подключено
+                  </span>
+                </div>
+              )}
+              {held.length > 0 && !controls && (
+                <span className="remote-held" role="status">
+                  {modifierKeys
+                    .filter(([code]) => held.includes(code))
+                    .map(([, label]) => label)
+                    .join(" + ")}
+                </span>
               )}
             </div>
-          )}
-          <div className="remote-dock">
-            <button
-              type="button"
-              className={`remote-fab ${pasteOpen ? "selected" : ""}`}
-              aria-label="Вставить текст"
-              title="Вставить текст"
-              aria-expanded={pasteOpen}
-              disabled={!connected}
-              onClick={() => {
-                keyboardRef.current?.reset();
-                release();
-                setControls(false);
-                setPasteOpen((value) => !value);
-              }}
-            >
-              <Icon name="paste" />
-            </button>
-            <button
-              type="button"
-              className={`remote-fab ${keyboardActive ? "selected" : ""}`}
-              aria-label={keyboardActive ? "Скрыть клавиатуру" : "Открыть клавиатуру"}
-              aria-pressed={keyboardActive}
-              disabled={!connected}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => {
-                const field = sinkRef.current;
-                if (!field) return;
-                if (document.activeElement === field) field.blur();
-                else {
-                  field.focus({ preventScroll: true });
-                  field.setSelectionRange(0, 0);
-                }
-              }}
-            >
-              <Icon name="keyboard" />
-            </button>
-            <button
-              type="button"
-              className="remote-fab"
-              aria-label={full ? "Свернуть Remote" : "Развернуть Remote"}
-              onClick={expand}
-            >
-              <Icon name="expand" />
-            </button>
-            <button
-              type="button"
-              className={`remote-fab ${controls ? "selected" : ""}`}
-              aria-label="Управление Remote"
-              aria-expanded={controls}
-              onClick={() => {
-                setPasteOpen(false);
-                setControls((value) => !value);
-              }}
-            >
-              <Icon name="more" />
-            </button>
+            {!controls && connectionStatus}
+            <div className="remote-dock">
+              <button
+                type="button"
+                className={`remote-fab ${pasteOpen ? "selected" : ""}`}
+                aria-label="Вставить текст"
+                title="Вставить текст"
+                aria-expanded={pasteOpen}
+                aria-controls={pasteOpen ? pasteId : undefined}
+                disabled={!connected}
+                onClick={() => {
+                  keyboardRef.current?.reset();
+                  release();
+                  setControls(false);
+                  setPasteOpen((value) => !value);
+                }}
+              >
+                <Icon name="paste" />
+              </button>
+              <button
+                type="button"
+                className={`remote-fab ${keyboardActive ? "selected" : ""}`}
+                aria-label={keyboardLabel}
+                title={keyboardLabel}
+                aria-pressed={keyboardActive}
+                disabled={!connected}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  const field = sinkRef.current;
+                  if (!field) return;
+                  if (document.activeElement === field) field.blur();
+                  else {
+                    field.focus({ preventScroll: true });
+                    field.setSelectionRange(0, 0);
+                  }
+                }}
+              >
+                <Icon name="keyboard" />
+              </button>
+              <button
+                type="button"
+                className="remote-fab"
+                aria-label={expandLabel}
+                title={expandLabel}
+                onClick={expand}
+              >
+                <Icon name={full ? "minimize" : "expand"} />
+              </button>
+              <button
+                type="button"
+                className={`remote-fab ${controls ? "selected" : ""}`}
+                aria-label="Управление Remote"
+                title="Управление Remote"
+                aria-expanded={controls}
+                aria-controls={controls ? controlsId : undefined}
+                onClick={() => {
+                  setPasteOpen(false);
+                  setControls((value) => !value);
+                }}
+              >
+                <Icon name="more" />
+              </button>
+            </div>
+            {pasteOpen && connected && visible && !suspended && clientRef.current && (
+              <RemotePaste
+                key={projectId}
+                id={pasteId}
+                machineName={machineName}
+                client={clientRef.current}
+                onClose={closePaste}
+                releaseKeys={() => {
+                  keyboardRef.current?.reset();
+                  release();
+                }}
+              />
+            )}
+            {controls && (
+              <fieldset
+                id={controlsId}
+                className="remote-card remote-control-panel"
+                aria-label="Настройки Remote"
+              >
+                <div className="remote-control-heading">
+                  <div>
+                    <strong>Управление</strong>
+                    {machineName && <small title={machineName}>{machineName}</small>}
+                  </div>
+                  <button
+                    type="button"
+                    className="remote-fab"
+                    aria-label="Скрыть управление"
+                    title="Скрыть управление"
+                    onClick={() => setControls(false)}
+                  >
+                    <Icon name="close" size={18} />
+                  </button>
+                </div>
+                {snapshotNotice?.error && notice}
+                <div className="remote-panel-body">
+                  {connectionStatus}
+                  <div className="remote-mode-switch">
+                    {(["trackpad", "touch"] as const).map((mode) => (
+                      <button
+                        type="button"
+                        key={mode}
+                        className={mode === touchMode ? "selected" : ""}
+                        aria-pressed={mode === touchMode}
+                        onClick={() => setTouchMode(mode)}
+                      >
+                        <Icon name={mode} />
+                        {mode === "trackpad" ? "Трекпад" : "Касание"}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="remote-zoom-controls">
+                    <button
+                      type="button"
+                      aria-label="Уменьшить рабочий стол"
+                      title="Уменьшить рабочий стол"
+                      disabled={!connected || zoom <= 1}
+                      onClick={() => zoomAction.current(1 / 1.4)}
+                    >
+                      <Icon name="minus" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!connected}
+                      onClick={() => zoomAction.current(1, true)}
+                      aria-label="Вписать рабочий стол"
+                      title="Вписать рабочий стол"
+                    >
+                      <span>{Math.round(zoom * 100)}%</span> Вписать
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Увеличить рабочий стол"
+                      title="Увеличить рабочий стол"
+                      disabled={!connected || zoom >= 4}
+                      onClick={() => zoomAction.current(1.4)}
+                    >
+                      <Icon name="plus" />
+                    </button>
+                  </div>
+                  <div className="remote-key-row">
+                    <button
+                      type="button"
+                      onPointerDown={(e) => e.preventDefault()}
+                      onClick={() => stroke(0xff1b)}
+                      disabled={!connected}
+                    >
+                      Esc
+                    </button>
+                    <button
+                      type="button"
+                      onPointerDown={(e) => e.preventDefault()}
+                      onClick={() => stroke(0xff09)}
+                      disabled={!connected}
+                    >
+                      Tab
+                    </button>
+                    {modifierKeys.map(([code, label]) => (
+                      <button
+                        type="button"
+                        key={code}
+                        onPointerDown={(e) => e.preventDefault()}
+                        className={held.includes(code) ? "selected" : ""}
+                        aria-pressed={held.includes(code)}
+                        disabled={!connected}
+                        onClick={() => modifier(code)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      aria-label="Enter"
+                      title="Enter"
+                      onPointerDown={(e) => e.preventDefault()}
+                      onClick={() => stroke(0xff0d)}
+                      disabled={!connected}
+                    >
+                      <span aria-hidden="true">↵</span>
+                    </button>
+                  </div>
+                  <details className="remote-gesture-help">
+                    <summary>
+                      <Icon name="help" size={18} />
+                      Жесты и точность
+                      <Icon name="chevron" size={16} />
+                    </summary>
+                    {touchMode === "trackpad" && (
+                      <label>
+                        <span>
+                          Скорость указателя <b>{Math.round(sensitivity * 100)}%</b>
+                        </span>
+                        <input
+                          aria-label="Скорость указателя"
+                          aria-valuetext={`${Math.round(sensitivity * 100)}%`}
+                          type="range"
+                          min="0.5"
+                          max="2"
+                          step="0.1"
+                          value={sensitivity}
+                          onChange={(e) => setSensitivity(Number(e.target.value))}
+                        />
+                      </label>
+                    )}
+                    <p>
+                      {touchMode === "trackpad"
+                        ? "Веди пальцем, чтобы двигать указатель. Касание — щелчок. Для перетаскивания коснись дважды и удерживай."
+                        : "Коснись нужной точки пальцем или стилусом. Чтобы перетащить объект, веди по экрану."}
+                    </p>
+                    <p>
+                      Двумя пальцами прокручивай страницу. Касание двумя пальцами — правая кнопка
+                      мыши.
+                    </p>
+                    <p>
+                      Своди и разводи пальцы для масштаба. Тремя пальцами двигай увеличенный экран.
+                    </p>
+                  </details>
+                  <div className="remote-panel-actions">
+                    <button
+                      type="button"
+                      title={
+                        threadId
+                          ? "Сохранить снимок в результатах чата"
+                          : "Для снимка нужен чат этого проекта"
+                      }
+                      disabled={!threadId || snapshotBusy || !connected}
+                      onClick={() => void snapshot()}
+                    >
+                      <Icon name="image" size={17} />
+                      {snapshotBusy ? "Сохраняем…" : "Снимок"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRequested(false);
+                        setControls(false);
+                      }}
+                    >
+                      <Icon name="logout" size={17} />
+                      Отключить
+                    </button>
+                  </div>
+                  {!threadId && <p className="remote-hint">Для снимка нужен чат этого проекта.</p>}
+                </div>
+              </fieldset>
+            )}
+            {!controls && !pasteOpen && notice}
           </div>
-          {pasteOpen && connected && visible && !suspended && clientRef.current && (
-            <RemotePaste
-              key={projectId}
-              client={clientRef.current}
-              onClose={closePaste}
-              releaseKeys={() => {
-                keyboardRef.current?.reset();
-                release();
-              }}
-            />
-          )}
-          {controls && (
-            <fieldset className="remote-control-panel" aria-label="Настройки Remote">
-              <div className="remote-control-heading">
-                <strong>Управление</strong>
-                <button
-                  type="button"
-                  className="remote-fab"
-                  aria-label="Скрыть управление"
-                  onClick={() => setControls(false)}
-                >
-                  <Icon name="close" size={18} />
-                </button>
-              </div>
-              <div className="remote-mode-switch">
-                {(["trackpad", "touch"] as const).map((mode) => (
-                  <button
-                    type="button"
-                    key={mode}
-                    className={mode === touchMode ? "selected" : ""}
-                    aria-pressed={mode === touchMode}
-                    onClick={() => setTouchMode(mode)}
-                  >
-                    <Icon name={mode} />
-                    {mode === "trackpad" ? "Трекпад" : "Касание"}
-                  </button>
-                ))}
-              </div>
-              <div className="remote-zoom-controls">
-                <button
-                  type="button"
-                  aria-label="Уменьшить рабочий стол"
-                  onClick={() => zoomAction.current(1 / 1.4)}
-                >
-                  <Icon name="minus" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => zoomAction.current(1, true)}
-                  aria-label="Вписать рабочий стол"
-                >
-                  {Math.round(zoom * 100)}% · Вписать
-                </button>
-                <button
-                  type="button"
-                  aria-label="Увеличить рабочий стол"
-                  onClick={() => zoomAction.current(1.4)}
-                >
-                  <Icon name="plus" />
-                </button>
-              </div>
-              <div className="remote-key-row">
-                <button
-                  type="button"
-                  onPointerDown={(e) => e.preventDefault()}
-                  onClick={() => stroke(0xff1b)}
-                  disabled={!connected}
-                >
-                  Esc
-                </button>
-                <button
-                  type="button"
-                  onPointerDown={(e) => e.preventDefault()}
-                  onClick={() => stroke(0xff09)}
-                  disabled={!connected}
-                >
-                  Tab
-                </button>
-                {(
-                  [
-                    [0xffe3, "Ctrl"],
-                    [0xffe9, "Alt"],
-                    [0xffeb, "Win"],
-                  ] as const
-                ).map(([code, label]) => (
-                  <button
-                    type="button"
-                    key={code}
-                    onPointerDown={(e) => e.preventDefault()}
-                    className={held.includes(code) ? "selected" : ""}
-                    aria-pressed={held.includes(code)}
-                    disabled={!connected}
-                    onClick={() => modifier(code)}
-                  >
-                    {label}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onPointerDown={(e) => e.preventDefault()}
-                  onClick={() => stroke(0xff0d)}
-                  disabled={!connected}
-                >
-                  ↵
-                </button>
-              </div>
-              <details className="remote-gesture-help">
-                <summary>
-                  <Icon name="help" size={16} />
-                  Жесты и точность
-                </summary>
-                <p>
-                  {touchMode === "trackpad"
-                    ? "Один палец двигает указатель, касание нажимает. Два пальца прокручивают; касание двумя пальцами — правая кнопка. Двойное касание с удержанием перетаскивает."
-                    : "Касание нажимает в выбранной точке. Движение пальцем перетаскивает. Стилус управляет напрямую. Два пальца прокручивают; касание двумя пальцами — правая кнопка."}{" "}
-                  Щипок меняет масштаб, три пальца двигают увеличенный экран.
-                </p>
-                {touchMode === "trackpad" && (
-                  <label>
-                    Скорость указателя
-                    <input
-                      aria-label="Скорость указателя"
-                      type="range"
-                      min="0.5"
-                      max="2"
-                      step="0.1"
-                      value={sensitivity}
-                      onChange={(e) => setSensitivity(Number(e.target.value))}
-                    />
-                  </label>
-                )}
-              </details>
-              <div className="remote-panel-actions">
-                <button
-                  type="button"
-                  disabled={!threadId || snapshotBusy || !connected}
-                  onClick={() => void snapshot()}
-                >
-                  <Icon name="image" size={17} />
-                  {snapshotBusy ? "Сохраняем…" : "Снимок"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setRequested(false);
-                    setControls(false);
-                  }}
-                >
-                  Отключить
-                </button>
-              </div>
-            </fieldset>
-          )}
-          {error && connected && (
-            <p className="remote-inline-error" role="alert">
-              {error}
-            </p>
-          )}
           <div ref={inputHost} className="remote-input-host" />
         </>
       )}

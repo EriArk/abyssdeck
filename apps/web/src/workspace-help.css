@@ -1,15 +1,19 @@
 :root dialog.workspace-window.workspace-help,
 :root[data-theme] dialog.workspace-window.workspace-help[open] {
+  --help-gutter: max(10px, var(--safe-left, 0px), var(--safe-right, 0px));
+  --help-target: var(--scale-target, 44px);
+  --help-curve: var(--control-curve, var(--radius-sm));
+  container: guide / inline-size;
   box-sizing: border-box;
-  width: min(1100px, calc(100vw - 24px));
+  width: min(1100px, calc(100vw - 2 * var(--help-gutter)));
   max-width: none;
-  height: min(860px, calc(var(--app-height, 100dvh) - 24px));
+  height: min(860px, calc(var(--app-height, 100dvh) - 20px));
   max-height: none;
   top: calc(var(--app-top, 0px) + var(--app-height, 100dvh) / 2);
   bottom: auto;
   margin: 0 auto;
   transform: translateY(-50%);
-  padding: 8px;
+  padding: 6px;
   overflow: hidden;
   background: var(--window-shell);
   color: var(--window-ink);
@@ -21,219 +25,310 @@
   flex-direction: column;
   gap: 0;
 }
-.workspace-help:focus {
+.workspace-help:focus,
+.help-index:focus,
+.help-content :is(h2, h3):focus {
   outline: none;
 }
 .help-heading {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 44px;
+  display: flex;
+  flex: none;
   align-items: center;
-  padding: 4px 8px 10px;
-  gap: 12px;
+  padding: 0 2px 6px;
+  gap: 5px;
+  color: var(--window-ink);
 }
 .help-heading h2 {
-  margin: 0;
-  font-size: 20px;
+  margin: 0 0 0 6px;
+  min-width: 0;
+  flex: 1;
+  font-size: 1.125rem;
+  line-height: 1.25;
+  color: inherit;
 }
-.help-heading .icon-button,
 .workspace-help-button {
-  width: 44px;
-  height: 44px;
+  width: var(--scale-target, 44px);
+  height: var(--scale-target, 44px);
   min-height: 44px;
   flex: none;
   padding: 0;
 }
-.help-content {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: 16px;
-  background: var(--surface);
-  color: var(--ink);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  line-height: 1.5;
-}
-.help-heading-actions {
-  display: flex;
-  gap: 4px;
-  align-items: center;
-}
-.help-heading {
+:root .workspace-help .help-heading .icon-button {
   flex: none;
+  width: var(--help-target);
+  min-width: var(--help-target);
+  height: var(--help-target);
+  padding: 0;
+  gap: 6px;
+  font-size: 0.875rem;
+  font-weight: 550;
+  border-radius: var(--help-curve);
+  border: 1px solid var(--window-edge);
+  background: var(--window-key);
+  color: var(--window-key-ink);
+  box-shadow: var(--window-key-shadow);
+  text-shadow: var(--cap-letter-shadow, none);
+}
+:root .workspace-help .help-heading button:focus-visible {
+  outline-color: var(--window-ink);
+  outline-offset: 0;
+}
+:root .workspace-help .help-heading button:active {
+  background: var(--window-pressed);
+  box-shadow: var(--window-pressed-shadow);
+}
+:root .workspace-help .help-heading :is(.help-index-key, .help-keys) {
+  width: 136px;
 }
 .help-toolbar {
-  display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr);
-  gap: 8px;
-  padding-bottom: 8px;
   flex: none;
-}
-.workspace-help .help-toolbar button,
-.workspace-help .help-related button,
-.workspace-help .help-index button {
-  min-height: 44px;
-  margin: 0;
+  padding-bottom: 6px;
 }
 .help-search {
-  display: block;
-  min-width: 0;
+  position: relative;
+  color: var(--muted);
 }
-.help-search input {
+.help-search > svg {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+:root .workspace-help .help-search input[type="search"] {
+  display: block;
   box-sizing: border-box;
   width: 100%;
   min-width: 0;
-  height: 44px;
-  padding: 8px 12px;
-  font: inherit;
-  background: var(--surface);
+  height: var(--help-target);
+  padding: 6px var(--help-target) 6px 38px;
+  font-size: max(16px, calc(16px * var(--user-text-scale, 1)));
+  line-height: 1.2;
   color: var(--ink);
+  background: var(--paper);
   border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
+  border-radius: var(--help-curve);
+  appearance: none;
+}
+.help-search input::-webkit-search-cancel-button {
+  display: none;
+}
+:root .workspace-help .help-search .icon-button {
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: var(--help-target);
+  height: var(--help-target);
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  outline-offset: -3px;
 }
 .help-layout {
   display: grid;
-  grid-template-columns: var(--panel-width, minmax(230px, 0.85fr)) minmax(0, 2fr);
-  gap: 8px;
+  grid-template-columns: var(--panel-width, clamp(240px, 32%, 336px)) minmax(0, 1fr);
   flex: 1;
   min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--window-edge);
+  border-radius: var(--help-curve);
+  background: var(--window-screen);
+  color: var(--ink);
+  box-shadow: var(--chassis-aperture, var(--window-screen-shadow));
+  font-size: calc(15px * var(--user-text-scale, 1));
+  text-shadow: none;
+}
+.help-index,
+.help-content {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  scroll-padding-block: 6px;
 }
 .help-index {
-  overflow: auto;
-  min-height: 0;
-  padding: 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--ink);
-  overscroll-behavior: contain;
-}
-.help-index summary {
-  cursor: pointer;
-  padding: 12px 6px;
-  min-height: 44px;
-  box-sizing: border-box;
-  font-weight: 600;
-  overflow-wrap: anywhere;
+  padding: 6px 12px 12px 8px;
+  border-inline-end: 1px solid var(--line);
+  line-height: 1.4;
 }
 .help-index details {
   border-bottom: 1px solid var(--line);
+  padding-block-end: 2px;
+}
+.help-index summary,
+.help-bindings summary {
+  cursor: pointer;
+  padding: 9px 6px;
+  min-height: var(--help-target);
+  box-sizing: border-box;
+  font-weight: 600;
+  border-radius: var(--help-curve);
+}
+.help-index summary {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  list-style: none;
+}
+.help-index summary::-webkit-details-marker {
+  display: none;
+}
+.help-index details[open] > summary svg {
+  transform: rotate(90deg);
+}
+.help-index summary small,
+.help-match-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+.help-index section h3,
+.help-index small,
+.help-match-count,
+.help-content .help-breadcrumb {
+  font-size: 0.875em;
+  color: var(--muted);
+  line-height: 1.4;
 }
 .help-index section h3 {
-  font-size: 0.85em;
-  color: var(--muted);
+  font-weight: 600;
   margin: 12px 8px 4px;
 }
-.workspace-help .help-entry {
+.help-index p {
+  margin: 8px;
+}
+:root .workspace-help .help-entry,
+:root .workspace-help .help-contents button,
+:root .workspace-help .help-related .secondary {
   display: grid;
   gap: 4px;
-  text-align: left;
+  align-content: center;
+  justify-content: stretch;
   width: 100%;
-  padding: 10px 8px;
+  margin: 0;
+  min-height: var(--help-target);
+  min-width: 0;
+  text-align: start;
+  padding: 9px;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--help-curve);
   background: transparent;
   color: var(--ink);
   box-shadow: none;
+  text-shadow: none;
   font: inherit;
+  line-height: 1.4;
   overflow-wrap: anywhere;
   white-space: normal;
 }
-.workspace-help .help-entry[aria-current="page"] {
-  background: var(--window-pressed);
-  color: var(--window-key-ink);
+:root .workspace-help .help-entry[aria-current="page"] {
+  background: var(--selection, var(--soft));
   box-shadow: inset 3px 0 var(--accent);
 }
-.help-entry small,
-.help-breadcrumb {
-  color: var(--muted);
-  font-size: 0.85em;
-}
 .help-entry span {
-  font-size: 0.9em;
+  font-size: 0.9375em;
 }
-.help-match-count {
-  margin: 8px;
+.help-index > .help-entry + .help-entry {
+  border-top: 1px solid var(--line);
+}
+:root .workspace-help .help-layout :is(summary, button):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+@media (hover: hover) {
+  :root
+    .workspace-help
+    .help-layout
+    :is(summary, .help-entry, .help-contents button, .help-related button):hover {
+    background: var(--row-hover, var(--soft));
+  }
 }
 .help-content {
-  min-width: 0;
-  padding: clamp(12px, 2vw, 24px);
+  padding: clamp(14px, 2.6cqi, 28px);
+  line-height: 1.6;
 }
 .help-content article {
-  max-width: 76ch;
+  max-width: 72ch;
   margin: 0 auto;
-  overflow-wrap: anywhere;
 }
 .help-content h2 {
-  font-size: 1.4em;
-  line-height: 1.25;
-  margin: 12px 0;
+  font-size: 1.45em;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  margin: 0 0 12px;
 }
 .help-content h3 {
-  margin: 24px 0 8px;
-  line-height: 1.35;
-  scroll-margin-top: 12px;
+  font-size: 1.125em;
+  margin: 1.35em 0 0.4em;
+  line-height: 1.32;
+  scroll-margin-top: 8px;
 }
-.help-content h2:focus,
-.help-content h3:focus {
-  outline: none;
-}
-.help-content p {
-  margin: 10px 0;
-}
-.help-content li {
-  margin: 10px 0;
-  padding-left: 4px;
+.help-content p,
+.help-content ol,
+.help-content ul {
+  margin: 0 0 0.8em;
 }
 .help-content ol,
 .help-content ul {
-  padding-left: 24px;
+  padding-left: 1.5em;
+}
+.help-content li {
+  margin: 0.65em 0;
+  padding-left: 0.24em;
+}
+.help-content li::marker {
+  color: var(--accent);
+  font-weight: 600;
+}
+.help-content .help-breadcrumb {
+  margin: 0 0 6px;
 }
 .help-lead {
-  font-size: 1.05em;
+  font-size: 1.04em;
 }
-.help-contents {
-  display: grid;
-  gap: 0;
-  border-block: 1px solid var(--line);
-  margin: 20px 0;
+.help-bindings {
+  margin-block: 12px;
 }
-.workspace-help .help-contents button {
-  text-align: left;
-  min-height: 44px;
-  padding: 8px 0;
-  background: transparent;
-  color: var(--ink);
-  border: 0;
-  box-shadow: none;
-  font: inherit;
-  white-space: normal;
+.help-bindings summary {
+  background: var(--selection, var(--soft));
 }
+.help-bindings .shortcut-reference > div {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  font-size: 0.94em;
+}
+.help-contents,
 .help-related {
   display: grid;
-  gap: 8px;
-  margin-top: 24px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  margin-block: 16px;
 }
-.workspace-help .help-related button {
-  text-align: left;
-  white-space: normal;
-  overflow-wrap: anywhere;
+.help-related {
+  border-top: 1px solid var(--line);
 }
-.workspace-help .help-back {
-  display: inline-flex;
-  gap: 6px;
-  align-items: center;
-  min-height: 44px;
-  margin: 0;
+.help-related h3 {
+  grid-column: 1 / -1;
+  margin-block: 14px 6px;
 }
-@media (max-width: 799px) {
-  .help-toolbar {
+:root .workspace-help .help-contents button,
+:root .workspace-help .help-related .secondary {
+  padding-inline: 12px;
+  font-size: 0.94em;
+  font-weight: 550;
+  background: var(--row-hover, var(--soft));
+  border: 1px solid var(--selection-edge, var(--line));
+}
+@container guide (min-width: 885px) {
+  .help-related,
+  .help-contents {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .help-search {
-    grid-column: 1 / -1;
-  }
+}
+@container guide (max-width: 699px) {
   .help-layout {
     display: flex;
     flex-direction: column;
@@ -241,11 +336,40 @@
   .help-index,
   .help-content {
     flex: 1;
+    border: 0;
+    padding-inline: 12px;
   }
-  .workspace-help[data-index="true"] .help-content {
-    display: none;
-  }
+  .workspace-help[data-index="true"] .help-content,
   .workspace-help[data-index="false"] .help-index {
     display: none;
+  }
+}
+@container guide (max-width: 580px) {
+  :root .workspace-help .help-heading :is(.help-index-key, .help-keys) {
+    width: var(--help-target);
+  }
+  .help-heading :is(.help-index-key, .help-keys) span {
+    display: none;
+  }
+  .help-heading {
+    gap: 3px;
+    padding-inline: 0;
+  }
+  .help-heading h2 {
+    font-size: 1rem;
+    margin-inline-start: 2px;
+  }
+}
+@media (max-width: 600px), (max-height: 440px) {
+  :root dialog.workspace-window.workspace-help,
+  :root[data-theme] dialog.workspace-window.workspace-help[open] {
+    --help-gutter: max(4px, var(--safe-left, 0px), var(--safe-right, 0px));
+    height: calc(var(--app-height, 100dvh) - 8px);
+    padding: max(3px, var(--safe-top, 0px)) 4px max(3px, var(--safe-bottom, 0px));
+    border-radius: 12px;
+  }
+  .help-heading,
+  .help-toolbar {
+    padding-bottom: 4px;
   }
 }

@@ -21,6 +21,7 @@ import engine_checkpoint
 import checkpoint_retention
 import backup_storage
 import workspace_activation
+import owner_server_activation
 import machine_recovery
 
 
@@ -84,6 +85,7 @@ def main():
     p.add_argument('--enable-team-owner', action='store_true')
     p.add_argument('--allow-owner-force', action='store_true')
     p.add_argument('--enable-server-workspaces', action='store_true')
+    p.add_argument('--enable-owner-server', action='store_true')
     p.add_argument('--workspace-image')
     p.add_argument('--recover-machine', type=Path)
     a = p.parse_args()
@@ -118,13 +120,20 @@ def main():
     if enabled_team:
         assert old_engine and not a.enable_team_owner
         assert all(proof.get(k) for k in ['teamCheckpoint', 'teamRollback', 'teamUpgradeAdmission', 'codexContinuityPreflight'])
-        engine_checkpoint.team_layout(state, config)
+        layout = engine_checkpoint.team_layout(state, config)
     recovery = machine_recovery.load(state, a.recover_machine) if a.recover_machine else None
     if recovery:
         assert enabled_team and not a.enable_team_owner and not a.enable_server_workspaces and not a.allow_owner_force
         assert proof.get('machineRecovery'), 'Machine replacement acceptance required'
     activation = owner_activation(state, config) if a.enable_team_owner else None
     workspace_config = None
+    owner_root = None
+    if a.enable_owner_server:
+        assert enabled_team and not activation and not a.allow_owner_force
+        assert not recovery and not a.enable_server_workspaces
+        assert proof.get('ownerServerActivation'), 'Server activation and rollback evidence required'
+        owner_root = owner_server_activation.verify_host(state, config, layout)
+        workspace_config = owner_server_activation.candidate(state, config, owner_root)
     if a.enable_server_workspaces:
         assert enabled_team and not activation and not a.allow_owner_force
         assert proof.get('workspaceActivation'), 'Workspace activation and rollback evidence required'
@@ -225,7 +234,9 @@ def main():
                 assert (state / 'config.json').read_bytes() == original_config, 'Configuration changed while waiting'
                 if activation:
                     owner_activation(state, config)
-                if workspace_config:
+                if owner_root:
+                    assert owner_server_activation.verify_host(state, config, layout) == owner_root
+                elif workspace_config:
                     workspace_activation.verify_host(state, a.workspace_image)
                 status('installing', forced=int(force))
                 stopped_at = time.monotonic()
@@ -292,7 +303,7 @@ def main():
             if activation:
                 run(['docker', 'exec', 'codex-web-engine', 'node', 'dist/owner-team-check.js'])
             if checkpoint:
-                engine_checkpoint.admission(state, checkpoint, workspace_activation=bool(workspace_config), prepared=prepared, machine_recovery=recovery)
+                engine_checkpoint.admission(state, checkpoint, workspace_activation=a.enable_server_workspaces, prepared=prepared, machine_recovery=recovery, owner_server_root=owner_root)
             stages['admissionMs'] = round((time.monotonic() - phase_started) * 1000)
             phase_started = time.monotonic()
             run(['docker', 'run', '--rm', '--network', 'none', '--read-only', '--user', '1000:1000', '--cap-drop', 'ALL',

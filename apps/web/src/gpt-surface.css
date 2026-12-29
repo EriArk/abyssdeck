@@ -1,0 +1,462 @@
+/* The header is on the case. The conversation and library are on its screen. */
+.gpt-workspace > .workspace-header .header-project {
+  grid-template-columns: minmax(0, 1fr);
+}
+.gpt-workspace > .workspace-header > .spinner {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin-inline: 5px;
+  border-color: color-mix(in srgb, var(--rail-ink) 24%, transparent);
+  border-top-color: var(--rail-ink);
+}
+.gpt-workspace .navigation-header-title {
+  color: var(--rail-ink);
+  text-align: start;
+  padding-inline-start: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+.gpt-workspace .navigation-inner {
+  min-width: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+/* The shared footer is already an inline-size container. */
+@container (max-width: 270px) {
+  :root .gpt-workspace .navigation-system-row .navigation-mode-controls {
+    gap: 0;
+  }
+  :root[data-theme] .gpt-workspace .navigation-mode-controls > button {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+  }
+}
+.gpt-workspace .gpt-nav-list {
+  min-height: 96px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.gpt-nav-list .nav-label > span {
+  color: inherit;
+  font: inherit;
+}
+.gpt-nav-list .nav-thread {
+  padding: 7px 4px 7px 10px;
+  color: color-mix(in srgb, var(--ink) 84%, var(--muted));
+}
+.gpt-nav-list .nav-thread > :is(.nav-item-name, .gpt-outbox-name) {
+  flex: 1;
+}
+.gpt-nav-list .nav-thread > .activity-badges:empty {
+  display: none;
+}
+.gpt-nav-list .gpt-outbox-name small {
+  margin-block-start: 3px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: normal;
+}
+.gpt-nav-list .gpt-nav-project > .entity-row > .nav-thread {
+  color: var(--ink);
+  font-weight: 600;
+}
+.gpt-nav-project > .entity-row .nav-thread > svg {
+  color: var(--accent);
+}
+.gpt-nav-list .project-thread-list {
+  margin-inline: 17px 0;
+  padding-inline-start: 4px;
+  border-color: color-mix(in srgb, var(--line) 72%, transparent);
+}
+.gpt-nav-list .overview-nav {
+  margin-inline: 0;
+  padding-inline-start: 10px;
+}
+.gpt-nav-list .nav-thread:focus-visible,
+.gpt-nav-list .entity-trigger:focus-visible {
+  outline-offset: -2px;
+}
+
+/* In landscape, Search and Close share the top row of the drawer. */
+@media (max-width: 1099px) {
+  :root:is([data-chat-height="short"], [data-chat-height="tiny"])
+    .gpt-workspace
+    .project-sheet
+    .navigation-inner {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto minmax(96px, 1fr) auto auto;
+    padding-block-start: 4px;
+    & > .navigation-header {
+      grid-area: 1 / 2;
+      margin: 0 0 4px 4px;
+    }
+    & .navigation-header-title {
+      display: none;
+    }
+    & > .command-entry {
+      grid-area: 1 / 1;
+      margin-bottom: 4px;
+    }
+    & > .navigation-places {
+      grid-area: 2 / 1 / auto / -1;
+      max-height: 94px;
+    }
+    & > .gpt-nav-list {
+      grid-area: 3 / 1 / auto / -1;
+    }
+    & > .workspace-shortcuts {
+      grid-area: 4 / 1 / auto / -1;
+      padding-block: 2px;
+    }
+    & > .navigation-system-row {
+      grid-area: 5 / 1 / auto / -1;
+      margin-top: 3px;
+      padding-block: 2px;
+    }
+  }
+  /* The compact workspace already has the shared screen rim. */
+  :root:is([data-theme="crt-green"], [data-theme="hitech-2000s"]) .gpt-workspace .gpt-chat {
+    border: 0;
+    box-shadow: none;
+  }
+}
+
+/* Use the actual pane, including a resized desktop split or an embedded chat. */
+.gpt-workspace .gpt-chat {
+  container: gpt-chat / size;
+  --gpt-gutter: clamp(9px, 3cqi, 20px);
+  --gpt-start: max(var(--gpt-gutter), var(--safe-left), var(--gpt-nav-clearance, 0px));
+  --gpt-end: max(var(--gpt-gutter), var(--safe-right), var(--gpt-results-clearance, 0px));
+  color: var(--ink);
+}
+/* The splitters' 44px handles straddle the panel edges. Leave their drag
+   areas clear even when a large draft pushes the reading keys to mid-screen. */
+@media (min-width: 1100px) {
+  :root[data-theme] .gpt-workspace .desktop-nav .gpt-nav-list {
+    padding-inline-end: 12px;
+  }
+  .gpt-workspace:not(.nav-collapsed, .project-gpt-embedded) .gpt-chat {
+    --gpt-nav-clearance: 24px;
+  }
+  .gpt-workspace:not([data-right-hidden="true"]) .gpt-chat {
+    --gpt-results-clearance: 20px;
+  }
+  @container gpt-chat (max-width: 340px) {
+    .gpt-chat .gpt-status-row:has(.gpt-progress-panel) .gpt-progress {
+      grid-column: 1 / -1;
+    }
+    .gpt-chat .gpt-status-row:has(.gpt-progress-panel) .message-navigation {
+      grid-row: auto;
+    }
+  }
+}
+:root[data-theme] .gpt-chat .gpt-message-scroll {
+  padding-inline: max(12px, var(--gpt-start)) max(12px, var(--gpt-end));
+}
+:root:not([data-layout="legacy"]) .gpt-chat .gpt-message-list {
+  margin-inline: auto;
+  max-width: 880px;
+}
+.gpt-chat .gpt-message-list:has(> .gpt-empty:only-child) {
+  height: 100%;
+}
+.gpt-chat .empty-state.gpt-empty {
+  display: flex;
+  min-height: 100%;
+  padding: 6px;
+  gap: 12px;
+}
+.gpt-chat .gpt-empty h2 {
+  margin: 0;
+}
+.gpt-chat .gpt-history-state {
+  padding: 16px;
+  min-height: min(320px, 50cqh);
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.gpt-chat .gpt-history-state :is(h2, p) {
+  margin: 0;
+}
+.gpt-chat .history-context,
+.gpt-chat .history-more {
+  margin: 0 auto 14px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.gpt-chat :is(.history-context, .gpt-history-state) .secondary,
+.gpt-chat .history-more.secondary {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+  color: var(--ink);
+}
+
+/* Keep every message action available, including the second voice control. */
+.gpt-chat .message .message-header {
+  position: relative;
+  flex-wrap: wrap;
+  row-gap: 3px;
+  margin-block-end: 4px;
+}
+.gpt-chat .message-header > small {
+  min-width: 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.gpt-chat .message-header > :is(.message-actions, .copy-control) {
+  margin-block: 0;
+}
+.gpt-chat .message-header > .message-actions {
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+:root[data-theme] .gpt-chat .message-actions > .issue-collect {
+  min-height: 44px;
+  padding: 4px 6px;
+  font-size: 12px;
+  color: var(--ink);
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+}
+.gpt-chat .message-header button:focus-visible {
+  outline-offset: -2px;
+}
+/* Voice can be the first action on a wrapped line. Anchor its feedback to
+   the whole header to keep it inside the visible message. */
+.gpt-chat .message-header .speech-control {
+  position: static;
+}
+.gpt-chat .message-header .speech-error {
+  max-width: min(220px, 100%);
+  overflow-wrap: anywhere;
+}
+.gpt-chat .gpt-job-error {
+  color: var(--ink);
+  background: var(--row-hover);
+  overflow-wrap: anywhere;
+}
+.gpt-chat .gpt-job-error p {
+  margin-bottom: 4px;
+}
+.gpt-chat .gpt-recovery-conflict {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 154px), 1fr));
+  gap: 6px;
+}
+.gpt-chat .gpt-recovery-conflict p {
+  grid-column: 1 / -1;
+}
+.gpt-chat .gpt-recovery-conflict button {
+  border-radius: var(--control-curve);
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+@container gpt-chat (max-width: 460px) {
+  .gpt-chat .message.assistant > .message-body {
+    padding-inline-start: 0;
+  }
+  .gpt-chat .message.user > .message-body {
+    margin-inline-start: 0;
+  }
+}
+@container gpt-chat (max-width: 346px) {
+  .gpt-chat .message-header:has(.message-actions .issue-collect) > .avatar {
+    display: none;
+  }
+}
+
+/* The reading keys expand from the padding edge. A transparent 1px secondary
+   border would consume 2px of the 44px hit area on both axes. */
+:root .gpt-chat .gpt-status-row .message-navigation .icon-button {
+  border: 0;
+}
+/* Keep progress level with the three reading keys. The shared controls already
+   extend their 36px faces vertically to a 44px hit area. */
+.gpt-chat .gpt-status-row .gpt-progress {
+  gap: 0;
+  padding-inline: 0;
+  background: var(--row-hover);
+  border-radius: var(--control-curve);
+}
+.gpt-chat .gpt-status-row:not(:has(.message-navigation)) .gpt-progress {
+  grid-column: 1 / -1;
+}
+.gpt-chat .gpt-status-row .gpt-progress-toggle {
+  padding-inline: 7px;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--ink);
+  border-radius: inherit;
+}
+.gpt-chat .gpt-progress-toggle .spinner {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+:root .gpt-chat .gpt-status-row .gpt-progress > .icon-button {
+  min-width: 44px;
+  border-inline-start: 1px solid var(--line);
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+  color: var(--danger);
+}
+.gpt-chat .gpt-progress button:focus-visible {
+  outline-offset: -2px;
+}
+.gpt-chat .gpt-progress-details {
+  min-width: 0;
+  max-height: min(220px, 26cqh);
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--control-curve);
+  color: var(--ink);
+  background: var(--surface);
+}
+.gpt-chat .gpt-progress-details > .gpt-public-steps {
+  padding: 0;
+}
+@container gpt-chat (min-width: 460px) {
+  .gpt-chat .gpt-status-row .gpt-progress-toggle > svg:not(:last-child) {
+    display: block;
+    color: var(--accent);
+  }
+}
+
+/* Text and Send stay together. Extra notices and attachments can use their
+   own space without letting a growing stack push the input out of the pane. */
+:root[data-theme] .gpt-workspace .gpt-chat {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.gpt-workspace .gpt-chat .chat-reading-area {
+  min-height: min(80px, 14cqh);
+}
+.gpt-chat .gpt-composer-wrap {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
+  margin-inline: auto;
+  padding-inline: var(--gpt-start) var(--gpt-end);
+}
+:root:not([data-layout="legacy"]) .gpt-chat .gpt-composer-wrap {
+  max-width: 920px;
+}
+.gpt-chat :is(.gpt-revalidating, .gpt-notices, .dictation-panel) {
+  max-height: min(170px, 26cqh);
+  flex: none;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+.gpt-chat .gpt-notices:empty {
+  display: none;
+}
+.gpt-chat .gpt-connection-notice > span {
+  min-width: 0;
+}
+.gpt-chat .gpt-connection-notice > :is(button, a) {
+  flex: none;
+}
+:root[data-theme] .gpt-workspace .gpt-chat .gpt-composer {
+  flex-shrink: 1;
+  min-height: 0;
+  margin: 0;
+}
+.gpt-chat .gpt-composer-context {
+  min-width: 0;
+  min-height: 45px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+.gpt-chat .gpt-options .composer-option {
+  min-height: var(--scale-target, 44px);
+  color: var(--ink);
+  outline-offset: -2px;
+}
+.gpt-chat .gpt-options .composer-option:first-child {
+  font-weight: 600;
+}
+.gpt-chat .gpt-upload-list {
+  scroll-snap-type: x proximity;
+  overscroll-behavior-inline: contain;
+}
+.gpt-chat .gpt-upload-list > div {
+  max-width: min(260px, 100%);
+  scroll-snap-align: start;
+  color: var(--ink);
+  background: var(--row-hover);
+  border-radius: var(--control-curve);
+}
+.gpt-chat .gpt-upload-list :is(img, button) {
+  flex: none;
+}
+.gpt-chat .gpt-upload-list button:focus-visible {
+  outline-offset: -2px;
+}
+.gpt-chat .gpt-input-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  flex: none;
+}
+.gpt-chat .gpt-input-row > .composer-tools {
+  grid-template-columns: var(--scale-target, 44px);
+  margin-bottom: 0;
+}
+:root[data-theme] .gpt-chat .gpt-input-row .composer-tools > .composer-loading-slot {
+  left: 0;
+  width: 100%;
+}
+.gpt-chat .gpt-input-row .send-button {
+  min-width: var(--scale-target, 44px);
+  min-height: var(--scale-target, 44px);
+}
+.gpt-chat .gpt-input-row textarea {
+  width: 100%;
+  padding-block: 6px;
+}
+:root[data-theme] .gpt-chat .gpt-input-row textarea {
+  font-size: max(16px, calc(16px * var(--user-text-scale, 1)));
+}
+:root:is([data-chat-height="short"], [data-chat-height="tiny"]) .gpt-chat .gpt-input-row textarea {
+  padding-block: 11px;
+}
+
+/* Landscape leaves room beside the draft for both native pickers. */
+@container gpt-chat (min-width: 530px) and (max-height: 320px) {
+  :root:is([data-chat-height="short"], [data-chat-height="tiny"]) .gpt-chat .gpt-composer {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: center;
+    gap: 8px;
+    padding-block: 4px;
+  }
+  :root[data-theme] .gpt-chat .gpt-composer-context .gpt-options {
+    border-block-end: 0;
+    border-inline-end: 1px solid var(--line);
+    padding-inline-end: 6px;
+  }
+}
+@container gpt-chat (max-height: 235px) {
+  .gpt-chat .gpt-empty .empty-symbol {
+    display: none;
+  }
+}

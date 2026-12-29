@@ -5,7 +5,6 @@ import type {
   GptJob,
   GptModels,
   GptProject,
-  IssueSource,
   NotebookLink,
   ProjectGpt,
   ResultCategory,
@@ -75,8 +74,10 @@ import { rememberDestination, useWorkspaceCommandSource } from "./WorkspaceComma
 import { WorkspaceLinks } from "./WorkspaceLinks";
 import { gptSettingsChanged } from "./WorkspaceSettings";
 import "./gpt.css";
+import "./gpt-surface.css";
 
 const isActive = (job: GptJob) => ["queued", "preparing", "running"].includes(job.status);
+const outboxTitle = (job: GptJob) => job.text.slice(0, 60) || "Новая отправка";
 const titles: Record<GptJob["status"], string> = {
   queued: "В очереди",
   preparing: "Подготовка сообщения",
@@ -88,6 +89,7 @@ const titles: Record<GptJob["status"], string> = {
   cancelled: "Остановлено",
 };
 const Files = memo(function Files({ files }: { files: GptFile[] }) {
+  if (!files.length) return null;
   return (
     <div className="gpt-files">
       {files.map((file) => (
@@ -202,7 +204,7 @@ export function GptWorkspace({
   onProjectChatChange?: (value: ProjectGpt) => void;
   onCodex: () => void;
   onSpaces?: () => void;
-  navigation?: { open: boolean; onChange: (open: boolean) => void };
+  navigation?: { open: boolean; wide: boolean; onChange: (open: boolean) => void };
   onCodexProject?: (id: string, remote: boolean) => void;
   onWorkspaceTarget?: (target: NotebookLink) => void;
   onNotebook?: (request: NotebookRequest) => void;
@@ -318,6 +320,8 @@ export function GptWorkspace({
     [model, setModel] = useState(gptCache.model),
     [effort, setEffort] = useState(gptCache.effort);
   const modelEfforts = models?.effortsByModel?.[model] ?? models?.efforts ?? [];
+  const modelLabel = models?.models.find((m) => m.id === model)?.label ?? "Модель";
+  const effortLabel = modelEfforts.find((e) => e.id === effort)?.label ?? "Мощность";
   useEffect(() => {
     const choices = models?.effortsByModel?.[model];
     if (choices?.length && !choices.some((e) => e.id === effort)) setEffort(choices[0]!.id);
@@ -334,6 +338,7 @@ export function GptWorkspace({
       projectChat || roomEndpoint ? "chat" : gptCache.location.view,
     );
   const drawer = navigationState?.open ?? localDrawer;
+  const wide = navigationState?.wide ?? window.innerWidth >= 1100;
   const setDrawer = navigationState?.onChange ?? setLocalDrawer;
   useEffect(() => {
     if (projectChat || roomEndpoint) return;
@@ -1085,7 +1090,7 @@ export function GptWorkspace({
     onSettings(false);
     setView("chat");
     setNotice("");
-  }, [notificationTarget, rememberScroll, onNotificationHandled, onSettings]);
+  }, [notificationTarget, rememberScroll, onNotificationHandled, onSettings, setDrawer]);
   const pendingNew = jobs.find((job) => !selected && job.nativeId && job.id === createdJob);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Carry the current draft only when this job acquires its native chat.
   useEffect(() => {
@@ -1303,7 +1308,9 @@ export function GptWorkspace({
           {!nativeUser && (
             <article className="message user" data-chat-message={"job-user:" + job.id}>
               <div className="message-header">
-                <span className="avatar">Я</span>
+                <span className="avatar" aria-hidden="true">
+                  Я
+                </span>
                 <b>Вы</b>
                 <small>
                   {job.status === "unknown" && !job.error
@@ -1329,7 +1336,9 @@ export function GptWorkspace({
                 data-chat-message={"job:" + job.id}
               >
                 <div className="message-header">
-                  <span className="avatar">G</span>
+                  <span className="avatar" aria-hidden="true">
+                    G
+                  </span>
                   <b>GPT</b>
                   <span className="message-actions">
                     <SpeechButton id={`${speechScope}:job-${job.id}`} text={job.answer} />
@@ -1483,10 +1492,13 @@ export function GptWorkspace({
         <button
           className={"nav-thread " + (selected === item.id ? "selected" : "")}
           type="button"
+          aria-current={selected === item.id ? "page" : undefined}
           onClick={() => choose(item.id)}
         >
           <Icon name={item.pinned ? "pin" : "chat"} size={17} />
-          <span>{item.title}</span>
+          <span className="nav-item-name" title={item.title}>
+            {item.title}
+          </span>
           <ActivityBadge active={Number(running)} unread={Number(unreadChats.has(item.id))} />
         </button>
         <EntityMenu
@@ -1533,11 +1545,12 @@ export function GptWorkspace({
         <button
           type="button"
           className={"nav-thread" + (!selected && createdJob === job.id ? " selected" : "")}
+          aria-current={!selected && createdJob === job.id ? "page" : undefined}
           onClick={() => choose("", job.id)}
         >
           <Icon name="chat" />
-          <span>
-            {job.text.slice(0, 60) || "Новая отправка"}
+          <span className="gpt-outbox-name">
+            <span className="nav-item-name">{outboxTitle(job)}</span>
             <small>
               {job.status === "unknown" && !job.error
                 ? "Подтверждаем отправку"
@@ -1608,7 +1621,7 @@ export function GptWorkspace({
           searching={!!search.trim()}
           active={(p) => items.some((t) => t.projectId === p.id && threadActive(t))}
           renderItem={(project) => (
-            <section key={project.id}>
+            <section key={project.id} className="gpt-nav-project">
               <div className="entity-row">
                 <button
                   type="button"
@@ -1624,7 +1637,9 @@ export function GptWorkspace({
                   }
                 >
                   <Icon name={project.pinned ? "pin" : "folder"} />
-                  <span>{project.name}</span>
+                  <span className="nav-item-name" title={project.name}>
+                    {project.name}
+                  </span>
                   <span className="project-chevron" data-open={expanded.has(project.id)}>
                     <Icon name="chevron" size={15} />
                   </span>
@@ -1645,30 +1660,29 @@ export function GptWorkspace({
                 />
               </div>
               {expanded.has(project.id) && (
-                <button
-                  type="button"
-                  className="nav-new-thread overview-nav"
-                  onClick={() => {
-                    rememberDestination({ client: "gpt", kind: "project", id: project.id });
-                    setOverviewProject(project);
-
-                    setDrawer(false);
-                  }}
-                >
-                  <Icon name="folder" size={16} />
-                  Обзор проекта
-                </button>
-              )}
-              {expanded.has(project.id) && (
-                <PinnedList
-                  activeBeforePinned={false}
-                  items={filtered.filter((c) => c.projectId === project.id)}
-                  renderItem={navThread}
-                  active={threadActive}
-                  recent={(t) => t.updatedAt}
-                  storageKey={"gpt-project-" + project.id}
-                  searching={!!search.trim()}
-                />
+                <div className="project-thread-list">
+                  <button
+                    type="button"
+                    className="nav-new-thread overview-nav"
+                    onClick={() => {
+                      rememberDestination({ client: "gpt", kind: "project", id: project.id });
+                      setOverviewProject(project);
+                      setDrawer(false);
+                    }}
+                  >
+                    <Icon name="folder" size={16} />
+                    Обзор проекта
+                  </button>
+                  <PinnedList
+                    activeBeforePinned={false}
+                    items={filtered.filter((c) => c.projectId === project.id)}
+                    renderItem={navThread}
+                    active={threadActive}
+                    recent={(t) => t.updatedAt}
+                    storageKey={"gpt-project-" + project.id}
+                    searching={!!search.trim()}
+                  />
+                </div>
               )}
             </section>
           )}
@@ -1742,7 +1756,13 @@ export function GptWorkspace({
   );
   const selectedItem = items.find((item) => item.id === selected);
   const selectedProject = projects.find((project) => project.id === selectedItem?.projectId);
-  const selectedTitle = selectedItem?.title || (selected ? "Разговор GPT" : "Новый чат");
+  const selectedOutbox =
+    !selected && currentJobs.find((job) => job.id === createdJob && !job.nativeId);
+  const selectedTitle = selectedOutbox
+    ? outboxTitle(selectedOutbox)
+    : selectedItem?.title || (selected ? "Разговор GPT" : "Новый чат");
+  const submitLabel = active ? "Добавить в очередь GPT" : "Отправить GPT";
+  const panelLabel = rightHidden ? "Показать правую панель" : "Скрыть правую панель";
   const resultExtras: ResultItem[] = [
     ...liveRequestResults,
     ...currentJobs
@@ -1779,7 +1799,7 @@ export function GptWorkspace({
       ref={root}
     >
       {!projectChat && (
-        <aside className="desktop-nav">
+        <aside className="desktop-nav" aria-label="Проекты и диалоги GPT">
           {navigation}
           <NavigationDivider />
         </aside>
@@ -1789,7 +1809,8 @@ export function GptWorkspace({
           <button
             type="button"
             className="icon-button menu-button"
-            aria-label="Открыть проекты"
+            aria-label={wide && !navCollapsed ? "Скрыть проекты" : "Открыть проекты"}
+            aria-expanded={wide ? !navCollapsed : drawer}
             onClick={() => {
               if (window.innerWidth >= 1100) setNavCollapsed((v) => !v);
               else setDrawer(true);
@@ -1802,6 +1823,7 @@ export function GptWorkspace({
             className="header-project overview-trigger"
             disabled={!selectedProject}
             aria-label="Обзор проекта"
+            title={selectedProject ? `${selectedProject.name} · ${selectedTitle}` : selectedTitle}
             onClick={() => {
               if (selectedProject) {
                 rememberDestination({ client: "gpt", kind: "project", id: selectedProject.id });
@@ -1811,7 +1833,7 @@ export function GptWorkspace({
           >
             <span>
               <Icon name="chat" size={17} />
-              {selectedProject?.name ?? "GPT"}
+              <b className="workspace-name">{selectedProject?.name ?? "GPT"}</b>
             </span>
             <small>{selectedTitle}</small>
           </button>
@@ -1821,7 +1843,8 @@ export function GptWorkspace({
           <button
             type="button"
             className="icon-button wide-pane-control"
-            aria-label={rightHidden ? "Показать правую панель" : "Скрыть правую панель"}
+            aria-label={panelLabel}
+            title={panelLabel}
             aria-expanded={!rightHidden}
             onClick={() => setRightHidden((v) => !v)}
           >
@@ -1831,6 +1854,7 @@ export function GptWorkspace({
             type="button"
             className="icon-button"
             aria-label="Новый чат GPT"
+            title="Новый чат GPT"
             onClick={() => choose("")}
           >
             <Icon name="plus" />
@@ -1915,7 +1939,7 @@ export function GptWorkspace({
             }}
           />
         )}
-        <section className="gpt-chat" hidden={view !== "chat"}>
+        <section className="gpt-chat" aria-label={selectedTitle} hidden={view !== "chat"}>
           {historyReady && historyNotice && (
             <div className="gpt-revalidating" role="status" aria-label="Обновление истории">
               {historyNotice}
@@ -1950,28 +1974,30 @@ export function GptWorkspace({
                 }
               }}
             >
-              <div ref={messageList}>
+              <div className="gpt-message-list" ref={messageList}>
                 {(contextMessage || hasNewer) && (
                   <div className="history-context">
                     <span>Фрагмент диалога</span>
                     <button
                       type="button"
+                      className="secondary"
                       onClick={() => void history(selected, undefined, true).catch(() => {})}
                     >
-                      К последним сообщениям
+                      <Icon name="to-bottom" size={16} />К последним сообщениям
                     </button>
                   </div>
                 )}
                 {before && (
                   <button
                     type="button"
-                    className="history-more"
+                    className="history-more secondary"
                     disabled={loading}
                     onClick={() => {
                       sticky.current = false;
                       void history(selected, before).catch(() => {});
                     }}
                   >
+                    <Icon name="history" size={16} />
                     {loading ? "Загружаем сообщения…" : "Загрузить ещё 20"}
                   </button>
                 )}
@@ -2004,7 +2030,12 @@ export function GptWorkspace({
                   </div>
                 )}
                 {!selected && !messages.length && !currentJobs.length && (
-                  <div className="gpt-empty">Что обсудим?</div>
+                  <div className="empty-state gpt-empty">
+                    <span className="empty-symbol">
+                      <Icon name="chat" size={27} />
+                    </span>
+                    <h2>Что обсудим?</h2>
+                  </div>
                 )}
                 {!!historicalJobs.size && (
                   <details className="gpt-previous-sends">
@@ -2020,7 +2051,9 @@ export function GptWorkspace({
                     data-chat-message={message.id}
                   >
                     <div className="message-header">
-                      <span className="avatar">{message.role === "user" ? "Я" : "G"}</span>
+                      <span className="avatar" aria-hidden="true">
+                        {message.role === "user" ? "Я" : "G"}
+                      </span>
                       <b>{message.role === "user" ? "Вы" : "GPT"}</b>
                       {message.incomplete && <small>Ответ не завершён</small>}
                       <span className="message-actions">
@@ -2030,6 +2063,7 @@ export function GptWorkspace({
                             type="button"
                             className="icon-button"
                             aria-label="Предложить на общую доску"
+                            title="Предложить на общую доску"
                             onClick={() => onPublishToRoom(message.text)}
                           >
                             <Icon name="plus" size={17} />
@@ -2043,6 +2077,7 @@ export function GptWorkspace({
                             type="button"
                             className="icon-button"
                             aria-label="Сохранить в заметки"
+                            title="Сохранить в заметки"
                             onClick={() => {
                               const context = notebookContext();
                               onNotebook({
@@ -2177,7 +2212,9 @@ export function GptWorkspace({
                   !currentJobs.some((job) => job.id === sendingMessage.id && !job.summaryOnly) && (
                     <article className="message user" data-sending-message>
                       <div className="message-header">
-                        <span className="avatar">Я</span>
+                        <span className="avatar" aria-hidden="true">
+                          Я
+                        </span>
                         <b>Вы</b>
                         <small role="status">Отправляется</small>
                         <CopyButton text={sendingMessage.text} />
@@ -2200,28 +2237,30 @@ export function GptWorkspace({
             </div>
           </div>
           <div className="gpt-composer-wrap">
-            {nativeOperations.panel}
-            <GptProjectPending />
-            {connection && !connection.canSend && (
-              <div className="gpt-connection-notice" role="status">
-                <span>{connection.message}</span>
-                {["login_required", "attention"].includes(connection.state) ? (
-                  <a className="secondary" href={connection.connectUrl}>
-                    {connection.state === "attention" ? "Открыть" : "Войти"}
-                  </a>
-                ) : (
-                  <button
-                    type="button"
-                    className="icon-button"
-                    aria-label="Проверить подключение GPT"
-                    disabled={checkingConnection}
-                    onClick={() => void checkConnection()}
-                  >
-                    <Icon name="refresh" />
-                  </button>
-                )}
-              </div>
-            )}
+            <div className="gpt-notices">
+              {nativeOperations.panel}
+              <GptProjectPending />
+              {connection && !connection.canSend && (
+                <div className="gpt-connection-notice" role="status">
+                  <span>{connection.message}</span>
+                  {["login_required", "attention"].includes(connection.state) ? (
+                    <a className="secondary" href={connection.connectUrl}>
+                      {connection.state === "attention" ? "Открыть" : "Войти"}
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label="Проверить подключение GPT"
+                      disabled={checkingConnection}
+                      onClick={() => void checkConnection()}
+                    >
+                      <Icon name="refresh" />
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
             <div className="chat-status-row gpt-status-row">
               {(active || awaitingReply || busy || externalReply || cachedProgress.length > 0) && (
                 <GptProgress
@@ -2289,97 +2328,99 @@ export function GptWorkspace({
                 void send();
               }}
             >
-              <GptResultHandoffs
-                key={selected}
-                threadId={selected}
-                files={files}
-                disabled={busy || uploading || files.length >= 8}
-                onAttach={(file) =>
-                  setFiles((old) => (old.some((v) => v.id === file.id) ? old : [...old, file]))
-                }
-              />
-              {activityHandoff && (
-                <fieldset className="activity-context" aria-label="Контекст Activity">
-                  <Icon name="history" size={17} />
-                  <div>
-                    <strong>{activityHandoff.title}</strong>
-                    <small>
-                      Источников: {activityHandoff.sources}
-                      {activityHandoff.truncated ? " · Фрагмент изменений" : ""}
-                    </small>
-                  </div>
-                  <button
-                    type="button"
-                    className="icon-button"
-                    aria-label="Убрать контекст Activity"
-                    disabled={busy}
-                    onClick={onActivityClear}
-                  >
-                    <Icon name="close" size={16} />
-                  </button>
-                </fieldset>
-              )}
-              <div className="gpt-options">
-                <label className="composer-option">
-                  <span>{models?.models.find((m) => m.id === model)?.label ?? "Модель"}</span>
-                  <select
-                    aria-label="Модель GPT"
-                    value={model}
-                    disabled={!models}
-                    onChange={(event) => {
-                      const next = event.target.value;
-                      setModel(next);
-                      const choices = models?.effortsByModel?.[next];
-                      if (choices?.length && !choices.some((e) => e.id === effort))
-                        setEffort(choices[0]!.id);
-                    }}
-                  >
-                    {models?.models.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="composer-option effort-option">
-                  <span>{modelEfforts.find((e) => e.id === effort)?.label ?? "Мощность"}</span>
-                  <select
-                    aria-label="Мощность GPT"
-                    value={effort}
-                    disabled={!models}
-                    onChange={(event) => setEffort(event.target.value)}
-                  >
-                    {modelEfforts.map((e) => (
-                      <option key={e.id} value={e.id}>
-                        {e.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </div>
-              {files.length > 0 && (
-                <div className="gpt-upload-list">
-                  {files.map((file) => (
-                    <div key={file.id}>
-                      {file.image && <img src={workspaceMediaUrl(file.url)} alt="" />}
-                      <span>{file.name}</span>
-                      <button
-                        type="button"
-                        className="icon-button"
-                        aria-label={"Убрать " + file.name}
-                        onClick={() => setFiles((old) => old.filter((f) => f.id !== file.id))}
-                      >
-                        <Icon name="close" size={16} />
-                      </button>
+              <div className="gpt-composer-context">
+                <GptResultHandoffs
+                  key={selected}
+                  threadId={selected}
+                  files={files}
+                  disabled={busy || uploading || files.length >= 8}
+                  onAttach={(file) =>
+                    setFiles((old) => (old.some((v) => v.id === file.id) ? old : [...old, file]))
+                  }
+                />
+                {activityHandoff && (
+                  <fieldset className="activity-context" aria-label="Контекст Activity">
+                    <Icon name="history" size={17} />
+                    <div>
+                      <strong>{activityHandoff.title}</strong>
+                      <small>
+                        Источников: {activityHandoff.sources}
+                        {activityHandoff.truncated ? " · Фрагмент изменений" : ""}
+                      </small>
                     </div>
-                  ))}
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label="Убрать контекст Activity"
+                      disabled={busy}
+                      onClick={onActivityClear}
+                    >
+                      <Icon name="close" size={16} />
+                    </button>
+                  </fieldset>
+                )}
+                <div className="gpt-options">
+                  <label className="composer-option" title={modelLabel}>
+                    <span>{modelLabel}</span>
+                    <select
+                      aria-label="Модель GPT"
+                      value={model}
+                      disabled={!models}
+                      onChange={(event) => {
+                        const next = event.target.value;
+                        setModel(next);
+                        const choices = models?.effortsByModel?.[next];
+                        if (choices?.length && !choices.some((e) => e.id === effort))
+                          setEffort(choices[0]!.id);
+                      }}
+                    >
+                      {models?.models.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="composer-option effort-option" title={effortLabel}>
+                    <span>{effortLabel}</span>
+                    <select
+                      aria-label="Мощность GPT"
+                      value={effort}
+                      disabled={!models}
+                      onChange={(event) => setEffort(event.target.value)}
+                    >
+                      {modelEfforts.map((e) => (
+                        <option key={e.id} value={e.id}>
+                          {e.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                 </div>
-              )}
-              {uploading && uploadProgress && (
-                <div className="muted" role="status">
-                  {uploadProgress}
-                </div>
-              )}
+                {files.length > 0 && (
+                  <div className="gpt-upload-list">
+                    {files.map((file) => (
+                      <div key={file.id}>
+                        {file.image && <img src={workspaceMediaUrl(file.url)} alt="" />}
+                        <span title={file.name}>{file.name}</span>
+                        <button
+                          type="button"
+                          className="icon-button"
+                          aria-label={"Убрать " + file.name}
+                          onClick={() => setFiles((old) => old.filter((f) => f.id !== file.id))}
+                        >
+                          <Icon name="close" size={16} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {uploading && uploadProgress && (
+                  <div className="muted" role="status">
+                    {uploadProgress}
+                  </div>
+                )}
+              </div>
               <div className="gpt-input-row">
                 <div className="composer-tools">
                   <div className="composer-loading-slot">
@@ -2400,9 +2441,10 @@ export function GptWorkspace({
                   </div>
                   <button
                     type="button"
-                    className="icon-button"
+                    className="icon-button attach-button"
                     disabled={uploading}
                     aria-label="Добавить файлы"
+                    title="Добавить файлы"
                     onClick={() => input.current?.click()}
                   >
                     {uploading ? <span className="spinner" /> : <Icon name="plus" />}
@@ -2434,7 +2476,8 @@ export function GptWorkspace({
                       !sendReady ||
                       (!text.trim() && !files.length && !activityHandoff)
                     }
-                    aria-label={active ? "Добавить в очередь GPT" : "Отправить GPT"}
+                    aria-label={submitLabel}
+                    title={submitLabel}
                     aria-busy={busy}
                   >
                     <Icon name="arrow-up" />
@@ -2495,10 +2538,11 @@ export function GptWorkspace({
           />
         </div>
       </main>
-      <nav className="mobile-tabs">
+      <nav className="mobile-tabs" aria-label="Разделы рабочего пространства">
         <button
           type="button"
           className={view === "chat" ? "active" : ""}
+          aria-current={view === "chat" ? "page" : undefined}
           onClick={() => setView("chat")}
         >
           <Icon name="chat" />
@@ -2507,6 +2551,7 @@ export function GptWorkspace({
         <button
           type="button"
           className={view === "results" ? "active" : ""}
+          aria-current={view === "results" ? "page" : undefined}
           onClick={() => {
             setRightHidden(false);
             setView("results");

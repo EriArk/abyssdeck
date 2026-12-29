@@ -23,9 +23,18 @@ export function FileCopySave({
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useWorkspaceDialog(dialog);
-  const [projects, setProjects] = useState<{ id: string; name: string; unassigned?: boolean }[]>(
-      [],
-    ),
+  const [projects, setProjects] = useState<
+      {
+        id: string;
+        name: string;
+        machineName?: string;
+        ownerServer?: boolean;
+        unassigned?: boolean;
+        archived?: boolean;
+        serverArchived?: boolean;
+        deleted?: boolean;
+      }[]
+    >([]),
     [project, setProject] = useState(""),
     [folder, setFolder] = useState(""),
     [error, setError] = useState(""),
@@ -37,9 +46,14 @@ export function FileCopySave({
   useEffect(() => {
     live.current = true;
     const abort = new AbortController();
-    void api<{ projects: typeof projects }>("/projects", { signal: abort.signal })
+    void api<{ projects: typeof projects }>("/projects?snapshot=1", { signal: abort.signal })
       .then((v) => {
-        if (!abort.signal.aborted) setProjects(v.projects.filter((p) => !p.unassigned));
+        if (!abort.signal.aborted)
+          setProjects(
+            v.projects.filter(
+              (p) => !p.unassigned && !p.deleted && !p.archived && !p.serverArchived,
+            ),
+          );
       })
       .catch((e) => {
         if (!abort.signal.aborted) setError(messageOf(e));
@@ -55,6 +69,7 @@ export function FileCopySave({
         }).catch(() => {});
     };
   }, [file]);
+  const showDevice = projects.some((p) => p.ownerServer);
   const [folderReady, setFolderReady] = useState(false);
   const prepare = async () => {
     if (busy || !project || !folderReady) return;
@@ -127,7 +142,7 @@ export function FileCopySave({
             <option value="">Выбери проект</option>
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.name}
+                {showDevice && p.machineName ? `${p.name} · ${p.machineName}` : p.name}
               </option>
             ))}
           </select>

@@ -4,7 +4,7 @@ import { chromium, expect, webkit } from "@playwright/test";
 import { usageFixture } from "./usage-resets-fixture.mjs";
 
 // Current production React components; all account/service data is disposable.
-const out = "polish/07-settings-devices/settings-implementation";
+const out = process.env.SETTINGS_OUTPUT || "polish/07-settings-devices/settings-implementation";
 const port = Number(process.env.SETTINGS_PORT || 18944);
 const origin = `http://127.0.0.1:${port}`;
 const f = await usageFixture(origin);
@@ -28,10 +28,13 @@ const preferences = {
   theme: "crt-green",
   machineClients: { pc: "web" },
 };
+const secondComputer = `Ноутбук для проектов · ${"designstudio".repeat(4)}`;
 f.store.db.prepare("UPDATE threads SET origin='web' WHERE id=?").run(f.thread.id);
 f.store.setPreferences(preferences);
 const engine = process.env.SETTINGS_ENGINE || "chromium";
 const continuityOnly = process.env.SETTINGS_CONTINUITY_ONLY === "1";
+// Keep the palette and interaction checks available independently of the full page matrix.
+const fullMatrix = !continuityOnly && process.env.SETTINGS_SKIP_MATRIX !== "1";
 const browser = await (engine === "webkit" ? webkit : chromium).launch();
 const context = await browser.newContext({
   viewport: { width: 1366, height: 1024 },
@@ -46,7 +49,7 @@ await context.addInitScript(
   owner.id,
 );
 const page = await context.newPage();
-page.setDefaultTimeout(10000);
+page.setDefaultTimeout(30000);
 const errors = [],
   requests = [],
   inventory = [];
@@ -105,6 +108,8 @@ await page.route("**/api/**", async (route) => {
         incidents: [],
       },
     });
+  if (path === "/api/gpt/client-restart")
+    return route.fulfill({ json: { available: true, operation: null } });
   if (path.startsWith("/api/gpt/"))
     return route.fulfill({
       json: path.endsWith("/status")
@@ -146,6 +151,12 @@ await page.route("**/api/**", async (route) => {
     });
   const headers = { ...req.headers() };
   delete headers["x-workspace-id"];
+  if (path === "/api/machines" && req.method() === "GET") {
+    const response = await route.fetch({ headers });
+    const data = await response.json();
+    data.machines.push({ id: "laptop", name: secondComputer, type: "local-linux" });
+    return route.fulfill({ response, json: data });
+  }
   if (path === "/api/auth/status" || path === "/api/auth/session") {
     const response = await route.fetch({ headers });
     return route.fulfill({
@@ -160,12 +171,31 @@ const button = (name) =>
   page.getByRole("button", { name, exact: true }).filter({ visible: true }).first();
 const current = () => settings.locator(".settings-section[data-page]:visible");
 const count = (suffix) => requests.filter((r) => r.path.endsWith(suffix)).length;
+const find = settings.getByRole("button", { name: "Найти настройку", exact: true });
+const search = settings.getByRole("searchbox", { name: "Поиск по настройкам" });
+const matches = settings.locator(".settings-search-results .settings-link");
+const layout = settings.locator(".settings-layout");
+const back = settings.locator(".settings-path button");
+const appearanceControls = ".theme-option, .theme-variant-options button, .case-swatch";
+async function checkFit(target, controls) {
+  const problems = await target.evaluate((el, selector) => {
+    const issues = [];
+    if (el.scrollWidth > el.clientWidth + 1) issues.push("horizontal scroll");
+    for (const control of el.querySelectorAll(selector)) {
+      const r = control.getBoundingClientRect();
+      if (!r.height) continue;
+      if (r.width < 44 || r.height < 44 || control.scrollWidth > control.clientWidth + 1)
+        issues.push(control.getAttribute("aria-label") || control.innerText);
+    }
+    return issues;
+  }, controls);
+  assert.deepEqual(problems, [], `Settings geometry at ${page.viewportSize().width}px`);
+}
 async function visit(title) {
-  await settings.getByRole("button", { name: "Найти настройку", exact: true }).click();
-  await settings.getByRole("searchbox", { name: "Поиск по настройкам" }).fill(title);
-  await settings
-    .locator(".settings-search-results .settings-link")
-    .filter({ has: page.locator("strong", { hasText: new RegExp("^" + title + "$") }) })
+  await find.click();
+  await search.fill(title);
+  await matches
+    .filter({ has: page.locator("strong", { hasText: new RegExp(`^${title}$`) }) })
     .click();
   await expect(current().locator("h3.settings-section-title")).toHaveText(title);
 }
@@ -191,8 +221,99 @@ try {
   await expect.poll(() => count("/limits")).toBeGreaterThan(0);
   assert.equal(count("/team/users"), 0);
   assert.equal(count("/team/gpt"), 0);
+  await expect(settings.locator(".settings-usage-summary .usage-credit-balance strong")).toHaveText(
+    "125.50",
+  );
+  await shot("home-wide", "Быстрые настройки Codex");
+  await button("Свернуть окно").click();
+  await expect(settings).toBeHidden();
+  const dockReads = count("/limits");
+  await page.evaluate(() => window.dispatchEvent(new Event("codex-usage-changed")));
+  await page.waitForTimeout(150);
+  assert.equal(count("/limits"), dockReads);
+  await page.getByRole("button", { name: /Восстановить: Настройки/ }).click();
+  await expect.poll(() => count("/limits")).toBeGreaterThan(dockReads);
+
+  await page.setViewportSize({ width: 320, height: 568 });
+  await expect(settings.locator(".settings-sections")).toHaveAttribute("data-compact", "true");
+  await expect(settings.locator('[data-category="account"]')).toBeInViewport();
+  await checkFit(layout, ".settings-categories button, .settings-home button");
+  await shot("home-phone", "Быстрые настройки Codex на телефоне");
+  await button("Найти настройку").click();
+  await expect(search).toBeFocused();
+  await search.fill("Codex");
+  await expect(matches.first().locator("strong")).toHaveText("Codex");
+  await shot("search-phone", "Поиск по настройкам");
+  await search.press("ArrowDown");
+  await expect(matches.first()).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(matches.nth(1)).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("ArrowUp");
+  await expect(search).toBeFocused();
+  await search.press("Enter");
+  await expect(current()).toHaveAttribute("data-page", "codex");
+  await expect(current().getByRole("combobox")).toHaveValue("pc");
+  await current().getByRole("combobox").selectOption("laptop");
+  await expect(current().getByRole("combobox")).toHaveAttribute("title", secondComputer);
+  await expect(current().locator(".settings-link").first()).toContainText(secondComputer);
+  await checkFit(current(), ".settings-link");
+  await current().getByRole("combobox").selectOption("pc");
+  await button("Найти настройку").click();
+  for (const query of ["ТЕМНАЯ   тема", "Hi-Tech 2000s", "серебристый"]) {
+    await search.fill(query);
+    await expect(matches.first().locator("strong")).toHaveText("Оформление");
+  }
+  await button("Очистить поиск").click();
+  await expect(search).toHaveValue("");
+  await expect(search).toBeFocused();
+  await search.press("ArrowUp");
+  await expect(matches.last()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(search).toBeHidden();
+  await expect(button("Найти настройку")).toBeFocused();
+  await expect(current()).toHaveAttribute("data-page", "codex");
+  await back.click();
+
+  const themeShortcut = button("Тема");
+  await layout.evaluate((el) => {
+    el.scrollTop = 215;
+  });
+  await expect(themeShortcut).toBeInViewport({ ratio: 1 });
+  const homeScroll = await layout.evaluate((el) => el.scrollTop);
+  assert(homeScroll > 0);
+  await themeShortcut.click();
+  await expect(current()).toHaveAttribute("data-page", "appearance");
+  await expect(back).toHaveText("Все настройки");
+  await checkFit(current(), appearanceControls);
+  await expect(current().locator(".case-swatch[aria-pressed=true]")).toHaveText("Зелёный");
+  await expect(current().locator(".theme-option:has(:checked) small")).toHaveCSS("opacity", "1");
+  await expect(current().locator(".theme-option:has(:checked) small")).toHaveCSS(
+    "color",
+    await current().evaluate((el) => getComputedStyle(el).color),
+  );
+  await shot("appearance-320", "Оформление на узком экране");
+  await back.click();
+  await expect.poll(() => layout.evaluate((el) => el.scrollTop)).toBe(homeScroll);
+
+  await page.setViewportSize({ width: 568, height: 320 });
+  await button("Найти настройку").click();
+  await search.fill("Codex лимиты");
+  await expect(matches.first()).toBeInViewport();
+  await search.press("Enter");
+  await expect(current()).toHaveAttribute("data-page", "limits");
+  await expect(back).toBeInViewport();
+  await expect(button("Закрыть настройки")).toBeInViewport();
+  await shot("limits-landscape", "Лимиты в альбомной ориентации");
+  await back.click();
+  await page.setViewportSize({ width: 1366, height: 1024 });
   const divider = settings.getByRole("separator", { name: "Ширина категорий настроек" });
   await expect(divider).toBeVisible();
+  await expect
+    .poll(async () => (await settings.boundingBox())?.height, {
+      message: "Returning from landscape restores the wide default height",
+    })
+    .toBeGreaterThan(700);
   await expect
     .poll(async () => Number(await divider.getAttribute("aria-valuenow")))
     .toBeLessThanOrEqual(300);
@@ -203,6 +324,7 @@ try {
     .poll(async () => Number(await divider.getAttribute("aria-valuenow")))
     .toBeGreaterThan(widthBefore);
   await visit("Сочетания клавиш");
+  await shot("keys-wide", "Сочетания клавиш");
   const scrollBefore = await current().evaluate((el) => {
     el.scrollTop = 300;
     return el.scrollTop;
@@ -256,14 +378,63 @@ try {
   await current()
     .getByRole("button", { name: /Bridge Doctor/ })
     .click();
+  await expect(back).toHaveText("Обновления и диагностика");
   await button("Назад в настройках").click();
   await expect(current().locator("h3.settings-section-title")).toHaveText(
     "Обновления и диагностика",
   );
+  await settings.getByRole("button", { name: "Быстрые настройки", exact: true }).click();
+  await expect(settings.locator(".settings-usage-summary")).toBeVisible();
+
+  // Check the narrowest actual reading area with both personal multipliers at their upper bounds.
+  await page.setViewportSize({ width: 320, height: 568 });
+  await visit("Оформление");
+  await page.evaluate(() => {
+    const root = document.documentElement;
+    root.style.setProperty("--user-text-scale", "1.4");
+    root.style.setProperty("--user-ui-scale", "1.2");
+    root.dataset.uiScale = "custom";
+  });
+  await checkFit(current(), appearanceControls);
+  await checkFit(settings, ".settings-heading button, .settings-path button");
+  await shot("appearance-large", "Крупный текст и элементы на телефоне");
+  await page.evaluate(() => {
+    const root = document.documentElement;
+    root.style.setProperty("--user-text-scale", "1");
+    root.style.setProperty("--user-ui-scale", "1");
+    root.dataset.uiScale = "default";
+  });
   for (const theme of continuityOnly
     ? []
     : ["crt-green", "hitech-2000s", "organizer", "classic-dark"]) {
-    await page.evaluate((theme) => (document.documentElement.dataset.theme = theme), theme);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await visit("Оформление");
+    await current().locator(`.theme-option.${theme} input`).check();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    const variants = current().locator(".theme-variant-options button");
+    for (const variant of await variants.all()) {
+      await variant.click();
+      await expect(variant).toHaveAttribute("aria-pressed", "true");
+      await expect(current().locator(".theme-variant-picker")).toBeEnabled();
+      await checkFit(current(), appearanceControls);
+      const palette = await page.locator("html").getAttribute("data-theme-variant");
+      await current().evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+      });
+      await shot(`palette-${theme}-${palette}`, `Палитра · ${theme} · ${palette}`);
+    }
+    await variants.first().click();
+    await expect(current().locator(".theme-variant-picker")).toBeEnabled();
+    await current().evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    if (!fullMatrix) {
+      await page.setViewportSize({ width: 820, height: 1024 });
+      await visit("Подключения");
+      await checkFit(current(), ".settings-link");
+      await shot(`${theme}-820`, `Подключения · ${theme}`);
+      continue;
+    }
     for (const width of [1366, 820, 640, 390, 320]) {
       await page.setViewportSize({ width, height: width < 640 ? 844 : 1024 });
       for (const title of [
@@ -296,9 +467,10 @@ try {
     }
     console.log("Layout passed", engine, theme);
   }
-  await page.evaluate(() => (document.documentElement.dataset.theme = "crt-green"));
   await page.setViewportSize({ width: 390, height: 844 });
   await visit("Оформление");
+  await current().locator(".theme-option.crt-green input").check();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "crt-green");
   await shot("appearance-phone", "Оформление на телефоне");
   await visit("ChatGPT");
   await shot("gpt-phone", "Один вход в GPT");
@@ -331,6 +503,18 @@ try {
   });
   await button("Закрыть настройки").click();
   await expect(draft).toHaveValue("Сохранить черновик при работе с настройками");
+  await page.setViewportSize({ width: 1366, height: 1024 });
+  await button("Переключиться на GPT").click();
+  await button("Настройки").click();
+  await settings.getByRole("button", { name: "Быстрые настройки", exact: true }).click();
+  await expect(button("Перезапустить GPT-клиент")).toBeEnabled();
+  await expect(settings.getByRole("link", { name: "Открыть ChatGPT", exact: true })).toHaveCount(1);
+  await page.setViewportSize({ width: 320, height: 568 });
+  await expect(settings.locator(".settings-sections")).toHaveAttribute("data-compact", "true");
+  await checkFit(layout, ".settings-home button, .settings-home a");
+  await button("Перезапустить GPT-клиент").scrollIntoViewIfNeeded();
+  await shot("gpt-home", "Быстрые настройки GPT на телефоне");
+  await button("Закрыть настройки").click();
   owner.role = "member";
   replacingDocument = true;
   await page.reload();
@@ -341,11 +525,19 @@ try {
   await button("Найти настройку").click();
   await settings.getByRole("searchbox").fill("Участники");
   await expect(settings.locator(".settings-search-results")).toContainText("Найдено: 0");
+  await search.press("Enter");
+  await expect(search).toBeFocused();
+  assert(
+    !requests.some(
+      (r) => r.method === "POST" && /\/(client-restart|reconnect|diagnostics)$/.test(r.path),
+    ),
+  );
   assert.deepEqual(errors, []);
   assert(f.desktopCalls.every((a) => a === "Status"));
+  assert.equal(count("/laptop/limits"), 0, "an inactive computer does not load limits");
   assert(!f.calls.some((c) => c.method === "turn/start"));
   await writeFile(
-    `${out}/${engine}-${continuityOnly ? "continuity" : "checks"}.json`,
+    `${out}/${engine}-${continuityOnly ? "continuity" : fullMatrix ? "checks" : "palettes"}.json`,
     JSON.stringify(
       {
         engine,
@@ -353,6 +545,11 @@ try {
         requests,
         checks: [
           "lazy sections",
+          "search keyboard, ranking and return focus",
+          "compact home scroll and touch targets",
+          "landscape quick navigation",
+          "docked overview pauses usage reads",
+          "GPT quick settings without restart",
           "selected limits only",
           "no hidden GPT polling",
           "one GPT entry",
@@ -362,7 +559,9 @@ try {
           "exact back navigation",
           "scroll continuity",
           "resizable navigation",
-          ...(continuityOnly ? [] : ["four themes/five widths"]),
+          "maximum personal scale",
+          ...(continuityOnly ? [] : ["nine appearance palettes", "four tablet themes"]),
+          ...(fullMatrix ? ["four themes/five widths"] : []),
           "keyboard bounds",
           "no native writes",
         ],

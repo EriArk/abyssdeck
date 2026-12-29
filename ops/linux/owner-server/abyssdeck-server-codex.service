@@ -1,0 +1,28 @@
+[Unit]
+Description=AbyssDeck server Codex (private owner session)
+After=network.target
+StartLimitIntervalSec=300
+StartLimitBurst=6
+
+[Service]
+Type=simple
+UMask=0077
+WorkingDirectory=%h
+Environment=CODEX_HOME=%h/codex-web-native-lab/state/.codex
+Environment=CODEX_SQLITE_HOME=%h/.local/share/abyssdeck/server/state
+Environment=PATH=%h/.local/share/abyssdeck/server/node_modules/.bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+RuntimeDirectory=abyssdeck-server
+RuntimeDirectoryMode=0700
+ExecStartPre=/usr/bin/python3 -B %h/.local/share/abyssdeck/server/storage.py check
+ExecStart=/usr/bin/flock --no-fork --nonblock --shared %h/.local/share/abyssdeck/server/profile.use.lock /usr/bin/python3 -B %h/.local/share/abyssdeck/server/serve.py
+Restart=on-failure
+RestartSec=15
+TimeoutStopSec=45
+MemoryHigh=2G
+MemoryMax=3G
+CPUQuota=200%
+TasksMax=512
+Nice=5
+
+[Install]
+WantedBy=default.target

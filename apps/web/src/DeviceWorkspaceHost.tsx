@@ -2,17 +2,21 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { restoreWorkspaceWindow } from "./workspaceWindowRegistry";
 
 const Workspace = lazy(() => import("./DeviceWorkspace"));
-export const openDevices = () => window.dispatchEvent(new Event("open-device-workspace"));
+export const openDevices = (preferred?: string) =>
+  window.dispatchEvent(new CustomEvent("open-device-workspace", { detail: preferred }));
 export const terminalDevice = (href: string) =>
   /^codexweb:\/\/terminal\/([a-zA-Z0-9][a-zA-Z0-9_-]{0,79})$/.exec(href)?.[1];
 export const openTerminal = (device: string) =>
   window.dispatchEvent(new CustomEvent("open-device-terminal", { detail: device }));
 export function DeviceWorkspaceHost() {
   const [open, setOpen] = useState(false);
+  const [preferred, setPreferred] = useState("");
   const [target, setTarget] = useState("");
   useEffect(() => {
-    const show = () => {
+    const show = (event: Event) => {
         if (restoreWorkspaceWindow("devices")) return;
+        const id = (event as CustomEvent).detail;
+        setPreferred(typeof id === "string" ? id : "");
         setTarget("");
         setOpen(true);
       },
@@ -21,6 +25,7 @@ export function DeviceWorkspaceHost() {
       const id = (event as CustomEvent).detail;
       if (typeof id !== "string" || !terminalDevice("codexweb://terminal/" + id)) return;
       restoreWorkspaceWindow("devices");
+      setPreferred("");
       setTarget(id);
       setOpen(true);
     };
@@ -41,7 +46,11 @@ export function DeviceWorkspaceHost() {
         </div>
       }
     >
-      <Workspace terminalDeviceId={target} onClose={() => setOpen(false)} />
+      <Workspace
+        preferredDeviceId={preferred}
+        terminalDeviceId={target}
+        onClose={() => setOpen(false)}
+      />
     </Suspense>
   ) : null;
 }

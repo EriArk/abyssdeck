@@ -195,8 +195,15 @@ for (const [engine, type] of [
     assert.equal(usageReads.length, hiddenReads, "closed settings must not refresh limits");
     await navigation();
     await button("Переключиться на GPT").click();
+    // On a phone every mode switch opens the target navigation as a modal.
+    // Filling a textarea behind the sheet silently drops input in Chromium.
+    const sheet = page.locator("dialog.project-sheet[open]");
+    await expect(sheet).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(sheet).toHaveCount(0);
     const gpt = page.getByRole("textbox", { name: "Сообщение GPT" });
     await gpt.fill("Черновик GPT остаётся");
+    await expect(gpt).toHaveValue("Черновик GPT остаётся");
     await gpt.blur();
     await gpt.evaluate((el) => {
       window.gptEditor = el;

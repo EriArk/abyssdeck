@@ -1,0 +1,162 @@
+.codex-tabbar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  flex-shrink: 0;
+  margin: 0 4px 6px;
+  gap: 2px;
+  border-block-end: 1px solid var(--line);
+}
+.codex-actions .codex-tabbar > button {
+  min-height: 44px;
+  background: transparent;
+  box-shadow: none;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 500;
+  padding: 6px 1px;
+  color: var(--muted);
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 6px 6px 0 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.codex-actions .codex-tabbar > button[aria-pressed="true"] {
+  background: var(--soft);
+  color: var(--ink);
+  border-bottom-color: currentColor;
+}
+.codex-tabbar > button i {
+  display: inline-block;
+  margin-inline-start: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.thread-controls,
+.thread-controls label,
+.thread-controls .goal-state,
+.thread-controls .action-confirm {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.thread-controls {
+  margin: 0 auto;
+  max-width: 600px;
+  gap: 16px;
+  line-height: 1.45;
+  font-size: 15px;
+}
+.thread-controls > header {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+}
+.thread-controls > header strong {
+  display: block;
+  font-size: 17px;
+}
+.thread-controls small {
+  line-height: 1.4;
+  font-size: 13px;
+  color: var(--muted);
+}
+.thread-controls p {
+  margin: 0;
+}
+.thread-controls :is(input, textarea, select) {
+  width: 100%;
+  margin: 0;
+  padding: 10px;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 16px;
+  line-height: 1.4;
+}
+.thread-controls textarea {
+  resize: vertical;
+}
+.thread-controls :is(button, select, input) {
+  min-height: 44px;
+}
+.thread-controls button {
+  white-space: normal;
+}
+.thread-controls .action-buttons {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.thread-controls .action-buttons > button {
+  flex: auto;
+}
+.thread-controls :is(.goal-state, .action-note, .action-confirm) {
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  padding: 12px;
+}
+.thread-controls .action-confirm {
+  margin: 0;
+  scroll-margin: 12px;
+}
+.thread-controls .goal-state {
+  font-variant-numeric: tabular-nums;
+}
+.thread-controls .goal-state meter {
+  width: 100%;
+}
+.thread-controls .goal-state p {
+  white-space: pre-wrap;
+}
+@media (max-width: 430px) {
+  .codex-actions .codex-tabbar > button {
+    font-size: 12px;
+  }
+  .codex-tabbar {
+    margin-inline: 0;
+  }
+}
+@media (max-width: 345px) {
+  .codex-tabbar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-height: 500px) and (min-width: 600px) {
+  .thread-controls[data-tool="review"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    align-items: end;
+  }
+  .thread-controls[data-tool="review"]
+    > :is(header, .action-note, .form-error, small, .action-confirm) {
+    grid-column: 1 / -1;
+  }
+  .thread-controls[data-tool="review"] > header strong {
+    margin-right: 10px;
+  }
+  .thread-controls[data-tool="review"] > p:not([role]) {
+    font-size: 13px;
+    grid-column: 1;
+  }
+  .thread-controls[data-tool="review"] > button {
+    grid-column: 2;
+  }
+  .codex-actions .codex-tabbar > button {
+    min-height: 38px;
+  }
+  .codex-actions .codex-action-body {
+    padding: 8px;
+  }
+}
+
+:root[data-theme] dialog.space-dialog.codex-actions.workspace-window.git-review-window[open] {
+  height: min(560px, calc(var(--app-height, 100dvh) - 24px));
+}

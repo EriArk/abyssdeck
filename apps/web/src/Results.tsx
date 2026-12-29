@@ -10,7 +10,6 @@ import { FileViewerDialog } from "./FileViewerDialog";
 import { ResultBatchActions, resultSelectable } from "./ResultBatchActions";
 import { ResultCard } from "./ResultCard";
 import { ResultFilePreview } from "./ResultFilePreview";
-import "./resultsFeed.css";
 import { ResultFilters, resultLabels } from "./ResultFilters";
 import { resultPreview } from "./resultPreview";
 import { useResultImages } from "./useResultImages";
@@ -21,6 +20,30 @@ import { LiveCommandOutput } from "./LiveCommandOutput";
 import { PreviewViewer } from "./PreviewViewer";
 import { TurnDetails } from "./TurnDetails";
 import type { Activity, Result } from "./types";
+import { restoreWorkspaceWindow } from "./workspaceWindowRegistry";
+import "./resultsFeed.css";
+
+const categoryIcon: Record<ResultCategory, string> = {
+  all: "results",
+  files: "file",
+  images: "image",
+  links: "link",
+  demos: "remote",
+  reasoning: "chat",
+  work: "activity",
+};
+const categoryEmpty: Record<ResultCategory, string> = {
+  all: "Пока нет результатов.",
+  files: "В этом чате пока нет файлов",
+  images: "В этом чате пока нет изображений",
+  links: "В этом чате пока нет ссылок",
+  demos: "В этом чате пока нет HTML-демо",
+  reasoning: "Пока нет рассуждений",
+  work: "Пока нет сохранённых действий",
+};
+const feedLabel = (category: ResultCategory) =>
+  category === "work" ? "Сохранённые действия" : resultLabels[category];
+
 export function Results({
   galleryEndpoint,
   sourceClient,
@@ -130,50 +153,76 @@ export function Results({
     results,
     inspect,
   );
-  const gallery = results.filter(
-    (item) =>
-      ["file", "artifact", "image"].includes(item.type) &&
-      item.payload.url &&
-      (category === "all" || resultCategory(item.type) === category),
+  const rows = results.filter(
+    (item) => category === "all" || resultCategory(item.type) === category,
+  );
+  const gallery = rows.filter(
+    (item) => ["file", "artifact", "image"].includes(item.type) && item.payload.url,
   );
   const position = current ? gallery.findIndex((item) => item.id === current.id) : -1;
+  const previous = gallery[position - 1];
+  const next = gallery[position + 1];
+  const turnId = current?.turnId;
+  const changeCategory = (next: ResultCategory) => {
+    setInspecting(false);
+    onCategory(next);
+  };
+  const alternative = (["files", "images", "links", "demos", "reasoning", "work"] as const).find(
+    (key) =>
+      key !== category &&
+      counts[key] > 0 &&
+      (key !== "links" || showLinks) &&
+      (key !== "reasoning" || showReasoning) &&
+      (key !== "work" || showWork),
+  );
   return (
-    <section className="results-pane pane" data-visible={visible} aria-label="Результаты">
-      <div className="pane-heading">
-        <span>
+    <section
+      className="results-pane pane"
+      data-category={category}
+      data-visible={visible}
+      aria-label="Результаты"
+    >
+      <header className="results-heading">
+        <h2>
           <Icon name="results" />
           Результаты
-        </span>
+          {counts.all > 0 && <span className="results-total">{counts.all}</span>}
+        </h2>
         <div className="results-heading-actions">
-          {results.some(resultSelectable) && (
+          {(selecting || rows.some(resultSelectable)) && (
             <button
               type="button"
               className="icon-button"
               aria-label="Выбрать несколько результатов"
+              title={selecting ? "Завершить выбор" : "Выбрать несколько результатов"}
               aria-pressed={selecting}
               onClick={() => setSelecting((v) => !v)}
             >
-              <Icon name="check" />
+              <Icon name="select" />
             </button>
           )}
-          {counts.all > 0 && <span className="small muted">{counts.all}</span>}
-          {onSearch && (
+          {onSearch && galleryEndpoint !== "" && (
             <button
               type="button"
               className="icon-button"
               aria-label="Найти файл в результатах"
-              onClick={onSearch}
+              aria-haspopup="dialog"
+              title="Найти файл или изображение"
+              onClick={() => {
+                if (!galleryEndpoint || !restoreWorkspaceWindow("result-search", galleryEndpoint))
+                  onSearch();
+              }}
             >
               <Icon name="search" />
             </button>
           )}
         </div>
-      </div>
+      </header>
       {toolbar}
-      <div hidden={!selecting}>
+      <div className="results-batch-panel" hidden={!selecting}>
         <ResultBatchActions
           client={sourceClient}
-          items={results.filter((r) => category === "all" || resultCategory(r.type) === category)}
+          items={rows}
           selected={selected}
           onSelect={setSelected}
           onClose={() => setSelecting(false)}
@@ -185,10 +234,7 @@ export function Results({
         showReasoning={showReasoning}
         category={category}
         counts={counts}
-        onChange={(next) => {
-          setInspecting(false);
-          onCategory(next);
-        }}
+        onChange={changeCategory}
       />
       {error && (
         <div className="results-error" role="status">
@@ -226,62 +272,82 @@ export function Results({
                   : {
                       index: position,
                       count: gallery.length,
-                      previous: position > 0 ? () => inspect(gallery[position - 1]!) : undefined,
-                      next:
-                        position + 1 < gallery.length
-                          ? () => inspect(gallery[position + 1]!)
-                          : undefined,
+                      previous: previous ? () => inspect(previous) : undefined,
+                      next: next ? () => inspect(next) : undefined,
                     }
             }
             onSource={
-              current.turnId && onTurn
+              turnId && onTurn
                 ? () => {
                     setInspecting(false);
-                    onTurn(current.turnId!, current.threadId);
+                    onTurn(turnId, current.threadId);
                   }
                 : undefined
             }
             onClose={() => setInspecting(false)}
           />
         ))}
-      <div className="pane-scroll" ref={ref}>
-        <div className="result-feed-caption">
-          <span>{category === "work" ? "Сохранённые действия" : resultLabels[category]}</span>
-          <span>{counts[category]}</span>
-        </div>
-        {!error &&
-          !results.some((r) => category === "all" || resultCategory(r.type) === category) && (
-            <div className="empty-state">
-              <div className="empty-symbol">
-                <Icon name="results" size={29} />
-              </div>
-              <h2>{busy ? "Загружаем…" : "Пока нет результатов."}</h2>
+      <div className="pane-scroll" ref={ref} aria-busy={busy}>
+        {rows.length > 0 && (
+          <div className="result-feed-caption">
+            <span>{feedLabel(category)}</span>
+            <span>
+              {hasMore && rows.length < counts[category] && `${rows.length} из `}
+              {counts[category]}
+            </span>
+          </div>
+        )}
+        {!error && !rows.length && (
+          <div className="empty-state result-empty" role="status">
+            <div className="empty-symbol">
+              <Icon name={busy ? "refresh" : categoryIcon[category]} size={26} />
             </div>
-          )}
+            <h2>
+              {busy ? "Загружаем…" : counts.all ? categoryEmpty[category] : categoryEmpty.all}
+            </h2>
+            {!busy &&
+              (alternative ? (
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => changeCategory(alternative)}
+                >
+                  <Icon name={categoryIcon[alternative]} size={18} />
+                  {feedLabel(alternative)} · {counts[alternative]}
+                  <Icon name="chevron" size={16} />
+                </button>
+              ) : (
+                <p>
+                  {galleryEndpoint === ""
+                    ? "Выбери диалог, чтобы увидеть его результаты."
+                    : "Здесь появятся файлы, изображения и ссылки из этого чата."}
+                </p>
+              ))}
+          </div>
+        )}
         <div className={`result-feed result-feed-${category}`}>
-          {results
-            .filter((r) => category === "all" || resultCategory(r.type) === category)
-            .map((r) => (
-              <ResultCard
-                key={r.id}
-                result={r}
-                focusId={focusId}
-                inspect={inspect}
-                onTurn={onTurn}
-                onFile={onFile}
-                onSaveLink={onSaveLink}
-                onRetry={onRetry}
-                selecting={selecting}
-                selected={selected}
-                onSelect={setSelected}
-                disclosure={disclosure}
-                setDisclosure={setDisclosure}
-              />
-            ))}
+          {rows.map((r) => (
+            <ResultCard
+              key={r.id}
+              result={r}
+              focusId={focusId}
+              inspect={inspect}
+              onTurn={onTurn}
+              onFile={onFile}
+              onSaveLink={onSaveLink}
+              onRetry={onRetry}
+              selecting={selecting}
+              selected={selected}
+              onSelect={setSelected}
+              disclosure={disclosure}
+              setDisclosure={setDisclosure}
+            />
+          ))}
         </div>
         {hasMore && (
           <button type="button" className="secondary load-more" disabled={busy} onClick={onOlder}>
-            Загрузить ещё результаты
+            <Icon name="arrow-down" size={17} />
+            {busy ? "Загружаем…" : "Загрузить ещё результаты"}
           </button>
         )}
       </div>

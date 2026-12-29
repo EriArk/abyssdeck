@@ -1,0 +1,416 @@
+/* Controls attached to a case and controls on its screen use different inks.
+   This matters most when a pale LCD is paired with a dark case, or vice versa. */
+:root {
+  --rail-ink: var(--ink);
+  --rail-soft: var(--muted);
+  --rail-tint: var(--accent);
+  --rail-key: var(--card-material);
+  --rail-key-ink: var(--ink);
+  --rail-shadow: var(--card-shadow);
+  --rail-edge: var(--line);
+  --selection: color-mix(in srgb, var(--accent) 12%, var(--paper));
+  --selection-edge: color-mix(in srgb, var(--accent) 32%, transparent);
+  --row-hover: color-mix(in srgb, var(--accent) 7%, transparent);
+  --control-curve: 12px;
+}
+:root:is([data-theme="crt-green"], [data-theme="hitech-2000s"]) {
+  --rail-ink: var(--case-ink);
+  --rail-soft: var(--case-muted);
+  --rail-tint: var(--case-ink);
+  --rail-key: var(--cap-surface);
+  --rail-key-ink: var(--cap-ink);
+  --rail-edge: var(--case-edge);
+  --rail-shadow: inset 0 1px 0 var(--case-edge), inset 0 -1px 0 var(--case-seam), 0 1px 3px #0002;
+}
+:root[data-theme="organizer"] {
+  --control-curve: 8px;
+}
+:root[data-theme="crt-green"] {
+  --control-curve: 10px;
+}
+:root[data-theme] :is(.workspace-header, .navigation-header, .navigation-system-row, .mobile-tabs) {
+  font-variant-numeric: tabular-nums;
+}
+:root[data-theme] .workspace-header .header-project {
+  display: grid;
+  align-content: center;
+  gap: 3px;
+  color: var(--rail-ink);
+  padding-inline: 6px;
+  line-height: 1.18;
+  border-radius: var(--control-curve);
+}
+:root[data-theme] .header-project > span {
+  max-width: none;
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.header-project .workspace-name {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+:root[data-theme] .workspace-header .header-project small {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  font-size: 12px;
+  color: var(--rail-soft);
+  padding-inline-start: 24px;
+  line-height: 1.28;
+  margin: 0;
+}
+:root[data-theme] .workspace .workspace-header > button.icon-button,
+:root[data-theme] .navigation-mode-controls > button.icon-button {
+  border-radius: var(--control-curve);
+  box-shadow: none;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--rail-ink);
+}
+:root[data-theme] .workspace .workspace-header > button.icon-button[aria-expanded="true"],
+:root[data-theme] .workspace .workspace-header > button.menu-button {
+  background: var(--rail-key);
+  color: var(--rail-key-ink);
+  box-shadow: var(--rail-shadow);
+}
+:root[data-theme] .workspace .workspace-header > .header-connection {
+  color: var(--rail-soft);
+}
+@media (max-width: 480px) {
+  :root[data-theme] .workspace .workspace-header {
+    gap: 0;
+    padding-inline: max(7px, var(--safe-left)) max(7px, var(--safe-right));
+  }
+  :root[data-theme] .workspace-header .header-project:not([data-server]) > span svg {
+    display: none;
+  }
+  :root[data-theme] .workspace-header .header-project[data-server] > span svg {
+    flex-shrink: 0;
+  }
+  :root[data-theme] .workspace-header .header-project small {
+    padding-inline-start: 0;
+  }
+  :root[data-theme] .workspace-header .header-project {
+    padding-inline: 8px 1px;
+  }
+  :root[data-theme] .workspace-header .header-connection {
+    margin-inline: 4px 3px;
+  }
+}
+:root[data-theme] :is(.project-sheet, .desktop-nav) .navigation-header {
+  margin-block-end: 8px;
+  gap: 5px;
+}
+:root[data-theme] .navigation-header .nav-mobile-switch {
+  padding: 3px;
+  gap: 3px;
+  border-radius: calc(var(--control-curve) + 3px);
+  border-color: color-mix(in srgb, var(--rail-ink) 10%, transparent);
+  color: var(--rail-ink);
+}
+:root[data-theme] .navigation-header .nav-mobile-switch button {
+  gap: 4px;
+  border-radius: var(--control-curve);
+  min-height: 44px;
+  padding: 5px 2px;
+  color: var(--rail-soft);
+  background: transparent;
+  box-shadow: none;
+}
+:root[data-theme]
+  :is(.desktop-nav, .project-sheet, .navigation-inner)
+  .navigation-header
+  .nav-mobile-switch
+  button.selected {
+  color: var(--rail-ink);
+  text-shadow: inherit;
+  background: color-mix(in srgb, var(--rail-ink) 11%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rail-ink) 12%, transparent);
+}
+:root[data-theme] .nav-mobile-switch .nav-tab-title {
+  font-size: 13px;
+  line-height: 1.25;
+}
+/* Badge ink belongs to its own surface, including zero counts. */
+:root[data-theme] .navigation-header .nav-mobile-switch button .nav-tab-title small {
+  color: var(--rail-ink);
+  opacity: 1;
+}
+:root[data-theme] .navigation-header .nav-mobile-switch button .activity-badge {
+  color: var(--rail-key-ink);
+  background: var(--rail-key);
+  opacity: 1;
+}
+:root[data-theme] .navigation-header .nav-mobile-switch button .activity-badge.is-empty {
+  background: transparent;
+  color: var(--rail-ink);
+  box-shadow: none;
+  text-shadow: inherit;
+}
+:root[data-theme] .navigation-header .nav-mobile-switch button .activity-badge b {
+  color: inherit;
+}
+
+:root[data-theme] .navigation-header .nav-mobile-switch .activity-badge {
+  gap: 3px;
+}
+:root[data-theme] :is(.navigation-inner, .desktop-nav, .project-sheet) .command-entry {
+  background: color-mix(in srgb, var(--rail-ink) 6%, transparent);
+  color: var(--rail-ink);
+  box-shadow: none;
+  border: 1px solid color-mix(in srgb, var(--rail-ink) 12%, transparent);
+  margin-block-end: 9px;
+  min-height: 44px;
+  padding: 8px 12px;
+  font-size: 14px;
+  gap: 10px;
+  border-radius: var(--control-curve);
+}
+:root[data-theme] .command-entry kbd {
+  opacity: 1;
+  color: var(--rail-soft);
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  padding: 3px 5px;
+}
+:root[data-theme] .navigation-places {
+  margin: 0 2px 6px;
+  border: 0;
+  color: var(--rail-ink);
+}
+:root[data-theme] .navigation-places :is(.place-row small, .places-heading, .place-row button) {
+  color: inherit;
+}
+:root[data-theme] .navigation-places :is(.places-heading, .place-row small) {
+  color: var(--rail-soft);
+}
+:root[data-theme] :is(.navigation-inner, .project-sheet) :is(.nav-scroll, .gpt-nav-list) {
+  border-radius: calc(var(--control-curve) + 2px);
+  padding-inline: 6px;
+  scroll-padding-block: 10px;
+}
+:root[data-theme] :is(.nav-scroll, .gpt-nav-list) .nav-label {
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  padding-inline: 10px 0;
+  font-size: 12px;
+  margin-block: 2px;
+}
+:root[data-theme] :is(.nav-scroll, .gpt-nav-list) .entity-row {
+  border-radius: var(--control-curve);
+  position: relative;
+  margin-block: 2px;
+}
+:root[data-theme] :is(.nav-scroll, .gpt-nav-list) .entity-row > :is(.nav-thread, .nav-project) {
+  border-radius: inherit;
+  font-size: 14px;
+  line-height: 1.3;
+  gap: 9px;
+  min-height: 44px;
+}
+:root[data-theme] :is(.nav-scroll, .gpt-nav-list) .entity-row > .nav-project {
+  padding: 9px 4px 9px 11px;
+}
+:root[data-theme] :is(.nav-scroll, .gpt-nav-list) .entity-row .nav-project small {
+  display: block;
+  margin-block-start: 3px;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 400;
+}
+:root[data-theme] :is(.nav-scroll, .gpt-nav-list) .entity-row:is(.selected, :has(> .selected)) {
+  background: var(--selection);
+  box-shadow: inset 0 0 0 1px var(--selection-edge);
+}
+:root[data-theme]
+  :is(.nav-scroll, .gpt-nav-list)
+  .entity-row
+  > :is(.nav-thread, .nav-project).selected {
+  color: var(--ink);
+  font-weight: 600;
+  text-shadow: none;
+  background: transparent;
+  box-shadow: none;
+}
+:root[data-theme] :is(.nav-scroll, .gpt-nav-list) .entity-row > .selected :is(.folder-icon, svg) {
+  color: var(--accent);
+}
+:root[data-theme] :is(.nav-scroll, .gpt-nav-list) .entity-row > .entity-trigger {
+  color: var(--muted);
+  border: 0;
+  border-radius: var(--control-curve);
+  background: transparent;
+  box-shadow: none;
+}
+:root[data-theme] .nav-scroll .project-thread-list {
+  margin-inline: 20px 0;
+  padding-inline-start: 6px;
+  border-inline-start: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
+}
+:root[data-theme] .nav-scroll .project-thread-list .nav-thread {
+  padding: 7px 3px 7px 10px;
+  font-size: 13px;
+}
+:root[data-theme] :is(.nav-scroll, .gpt-nav-list) .nav-new-thread {
+  border-radius: var(--control-curve);
+  font-size: 13px;
+  gap: 9px;
+}
+:root[data-theme] .nav-scroll .overview-nav {
+  margin-inline: 0;
+  padding-inline-start: 12px;
+  color: var(--muted);
+}
+:root[data-theme] .navigation-system-row {
+  border-radius: calc(var(--control-curve) + 3px);
+  background: color-mix(in srgb, var(--rail-ink) 4%, transparent);
+  color: var(--rail-ink);
+  border: 1px solid color-mix(in srgb, var(--rail-ink) 10%, transparent);
+  box-shadow: none;
+}
+:root[data-theme] .navigation-system-row .nav-settings {
+  border-radius: var(--control-curve);
+  font-size: 13px;
+  color: inherit;
+}
+:root[data-theme] .workspace .mobile-tabs > button {
+  position: relative;
+  font-size: 12px;
+  letter-spacing: 0.01em;
+  color: var(--rail-soft);
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  flex-direction: row;
+  gap: 8px;
+  font-weight: 500;
+}
+:root[data-theme] .workspace[data-view] .mobile-tabs > button.active {
+  color: var(--rail-ink);
+  background: color-mix(in srgb, var(--rail-ink) 9%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--rail-ink) 11%, transparent);
+  font-weight: 650;
+}
+:root[data-theme] .mobile-tabs .tab-count {
+  position: static;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  min-width: 20px;
+  max-width: 45%;
+  height: 21px;
+  margin: 0;
+  padding-inline: 6px;
+  font-size: 11px;
+  color: inherit;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+@media (hover: hover) {
+  :root[data-theme] .workspace .workspace-header > button:not(:disabled):hover,
+  :root[data-theme] .navigation-system-row button:not(:disabled):hover,
+  :root[data-theme] :is(.desktop-nav, .project-sheet) .command-entry:hover {
+    background: color-mix(in srgb, var(--rail-ink) 11%, transparent);
+  }
+  :root[data-theme] :is(.nav-scroll, .gpt-nav-list) .entity-row:not(.selected):hover,
+  :root[data-theme] :is(.nav-scroll, .gpt-nav-list) .entity-row > .entity-trigger:hover,
+  :root[data-theme] .nav-new-thread:hover {
+    background: var(--row-hover);
+  }
+}
+
+.native-chat-group {
+  padding-block: 4px;
+  border-block-end: 1px solid var(--line);
+}
+.native-chat-group > div:first-child {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+  margin-inline: 8px;
+  padding-block: 8px 3px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.native-chat-group > div:first-child > strong {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.native-chat-group > div:first-child > svg {
+  flex: none;
+}
+.native-chat-group > div:first-child > small {
+  margin-inline-start: auto;
+}
+
+:root[data-theme] :is(.nav-scroll, .gpt-nav-list) .entity-row .nav-item-name {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+  line-height: 1.32;
+  text-align: start;
+}
+:root[data-theme] .nav-scroll .nav-project > span:nth-child(2) small {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* In a short window the list needs enough room for more than one project.
+   Keep the same controls with labels alongside icons and full touch targets. */
+:root:is([data-chat-height="short"], [data-chat-height="tiny"]) .project-sheet {
+  .navigation-inner {
+    padding-top: 3px;
+  }
+  :is(.navigation-header, .command-entry) {
+    margin-block-end: 4px;
+  }
+  .nav-bottom {
+    margin-block: 0;
+    padding-block: 2px;
+  }
+  .workspace-shortcuts {
+    margin-block: 0;
+    padding-block: 0;
+  }
+  .workspace-shortcuts button {
+    flex-direction: row;
+    min-height: 44px;
+    padding-block: 3px;
+    gap: 6px;
+  }
+  .navigation-system-row {
+    margin-top: 1px;
+    padding-block: 2px;
+  }
+  .navigation-system-row .client-picker {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+@media (hover: none) and (pointer: coarse) {
+  .project-sheet .command-entry kbd {
+    display: none;
+  }
+}

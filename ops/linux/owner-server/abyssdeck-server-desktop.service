@@ -1,0 +1,16 @@
+[Unit]
+Description=AbyssDeck private server desktop
+After=network.target
+StartLimitIntervalSec=0
+
+[Service]
+UMask=0077
+Type=simple
+ExecStart=/usr/bin/python3 -B %h/.local/share/abyssdeck/server/desktop_host.py run
+ExecStop=/usr/bin/docker stop -t 20 abyssdeck-owner-desktop
+Restart=on-failure
+RestartSec=20
+TimeoutStopSec=45
+
+[Install]
+WantedBy=default.target

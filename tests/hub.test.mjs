@@ -366,7 +366,13 @@ test("model, effort and native planning mode are validated and persist across th
     assert.equal(params.model, "qa-model");
     assert.equal(params.effort, "low");
     assert.equal(params.additionalContext["codexweb/tool-routing"].kind, "application");
-    assert.match(params.additionalContext["codexweb/tool-routing"].value, /codexweb_browser/);
+    const routing = params.additionalContext["codexweb/tool-routing"].value;
+    assert.match(routing, /codexweb_browser/);
+    assert.match(
+      routing,
+      /WebView2 on Windows, WebKitGTK on elementary OS, isolated Chromium on the server/,
+    );
+    assert.match(routing, /Windows and Linux applications, prefer codexweb_computer_use/);
     assert.deepEqual(params.collaborationMode, {
       mode: "plan",
       settings: { model: "qa-model", reasoning_effort: "low", developer_instructions: null },

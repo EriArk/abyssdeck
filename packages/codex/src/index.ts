@@ -104,6 +104,7 @@ export class CodexClient extends EventEmitter {
   ) {
     signal.throwIfAborted();
     let requestId: number | undefined;
+    let method = "thread/search/stream";
     const partial = (method: string, message: RecordValue) => {
       if (
         method === "thread/search/partial" &&
@@ -121,19 +122,24 @@ export class CodexClient extends EventEmitter {
       this.pending.delete(requestId);
       clearTimeout(entry.timer);
       entry.reject(signal.reason);
-      void this.request("thread/search/stream/cancel", { requestId }).catch(() => {});
+      void this.request(`${method}/cancel`, { requestId }).catch(() => {});
     };
     this.on("notification", partial);
     signal.addEventListener("abort", cancel, { once: true });
     try {
-      const result = await this.authorizedRequest(
-        "thread/search/stream",
-        params,
-        this.authorize,
-        (id) => {
+      const read = () =>
+        this.authorizedRequest(method, params, this.authorize, (id) => {
           requestId = id;
-        },
-      );
+        });
+      const result = await read().catch((error: unknown) => {
+        // Only an explicit unsupported response permits the non-streaming
+        // read. Its cancellation must address that new request ID.
+        if (!(error instanceof HubError) || error.code !== "CODEX_METHOD_UNSUPPORTED") throw error;
+        signal.throwIfAborted();
+        this.off("notification", partial);
+        method = "thread/search";
+        return read();
+      });
       if (!signal.aborted && Array.isArray(result.data)) receive(result.data);
       return result;
     } finally {

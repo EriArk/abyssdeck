@@ -1,0 +1,150 @@
+:root[data-theme] dialog.space-dialog.workspace-window.chat-fork[open] {
+  --branch-pad: clamp(12px, 4vw, 20px);
+  width: min(380px, calc(100vw - 28px));
+  min-height: 0;
+  height: fit-content;
+  max-height: calc(var(--app-height, 100dvh) - 20px);
+  padding: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: 18px;
+  color: var(--window-ink);
+}
+.chat-fork .branch-heading {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 12px 8px 10px var(--branch-pad);
+  flex: none;
+}
+.branch-heading > span {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+:root[data-theme="hitech-2000s"] .branch-heading > span {
+  background: var(--soft);
+}
+.branch-heading h2 {
+  font-size: 17px;
+  letter-spacing: -0.035em;
+  font-weight: 650;
+  margin: 0;
+  color: inherit;
+}
+:root .chat-fork .branch-heading .icon-button {
+  width: 44px;
+  height: 44px;
+  margin-inline-start: auto;
+  color: inherit;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  opacity: 0.8;
+}
+.chat-fork .branch-content {
+  padding: 0 var(--branch-pad);
+  min-height: 0;
+  overflow: auto;
+  flex: 0 1 auto;
+}
+.chat-fork .branch-preview {
+  margin: 0;
+  padding: 13px 14px;
+  border-radius: 11px;
+  border: 1px solid var(--window-edge);
+  color: var(--ink);
+  background: var(--window-screen);
+  box-shadow: var(--window-screen-shadow);
+}
+.branch-preview figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--muted);
+  font-size: 12px;
+  margin-block-end: 7px;
+}
+.branch-preview figcaption strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 550;
+}
+.branch-preview time {
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.chat-fork .branch-preview blockquote {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  margin: 0;
+  padding: 0;
+  border: none;
+  line-height: 1.46;
+  color: var(--ink);
+  font-size: 14px;
+  text-wrap: pretty;
+}
+.chat-fork .branch-files {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 13px 2px 15px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: color-mix(in srgb, var(--window-ink) 76%, transparent);
+}
+.branch-files svg {
+  flex: none;
+}
+.branch-state {
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.chat-fork .branch-buttons {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 10px;
+  padding: 1px var(--branch-pad) var(--branch-pad);
+  flex: none;
+}
+:root .chat-fork .branch-buttons button {
+  padding-inline: 5px;
+  min-width: 0;
+  border-radius: 10px;
+  font-size: 14px;
+}
+:root .chat-fork .branch-buttons .primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+  text-shadow: none;
+  box-shadow:
+    inset 0 1px 0 #ffffff42,
+    inset 0 -2px 0 #0002,
+    0 2px 4px #0002;
+}
+:root .chat-fork .branch-buttons .primary:is(:hover, :focus-visible) {
+  filter: brightness(1.07);
+}
+:root .chat-fork .branch-buttons .primary:active:not(:disabled) {
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: inset 0 2px 4px #0004;
+}
+.message-meta .branch-answer {
+  color: var(--muted);
+}
+.message-meta .branch-answer:is(:hover, :focus-visible) {
+  color: var(--accent);
+}

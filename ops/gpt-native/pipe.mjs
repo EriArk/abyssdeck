@@ -1,5 +1,9 @@
 // Chromium's inherited debugging pipe stays inside the supervised process tree.
 // No TCP listener; only the typed reader/service may call this local transport.
+export function nativeAppPage(page) {
+  return page.type === 'page' &&
+    (page.url === 'app://-/index.html' || page.url === 'app://-/index.html?restoreLastRoute=1');
+}
 export class NativePipe {
   constructor(input, output) {
     this.input = input;
@@ -60,7 +64,7 @@ export class NativePipe {
     const sessions = [];
     try {
       const matches = [];
-      for (const target of targetInfos.filter(t => t.type === 'page' && t.url === 'app://-/index.html')) {
+      for (const target of targetInfos.filter(nativeAppPage)) {
         const { sessionId } = await this.call('Target.attachToTarget', { targetId: target.targetId, flatten: true }, signal);
         if (typeof sessionId !== 'string') throw Error('NATIVE_INVALID_TARGETS');
         sessions.push(sessionId);

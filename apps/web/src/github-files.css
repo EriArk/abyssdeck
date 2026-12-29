@@ -1,5 +1,7 @@
 @import "./workspace-window.css";
-:root[data-theme] dialog.workspace-window:is(.github-files, .github-file-review) {
+
+:root[data-theme] dialog.workspace-window:is(.github-files, .github-file-review)[open] {
+  --gh-radius: var(--control-curve, 9px);
   width: min(1000px, calc(100vw - 24px));
   height: min(850px, calc(var(--app-height, 100dvh) - 24px));
   inset-inline: 0;
@@ -12,98 +14,206 @@
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  padding: 12px;
-  gap: 12px;
+  container: github-window / inline-size;
+  padding: 8px;
+  gap: 8px;
 }
-:is(.github-files, .github-file-review) .panel-heading {
+:is(.github-files, .github-file-review):focus {
+  outline: none;
+}
+:root[data-theme] :is(.github-files, .github-file-review) > .panel-heading {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 6px;
+  min-width: 0;
+  color: var(--window-ink);
 }
-:is(.github-files, .github-file-review) .panel-heading > div {
+.github-file-review > .panel-heading > div {
   min-width: 0;
   display: grid;
+  gap: 3px;
+  flex: 1;
 }
-:is(.github-files, .github-file-review) small {
+:is(.github-files, .github-file-review) > .panel-heading small {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.github-file-body {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  overflow-wrap: anywhere;
-}
-.github-file-body pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  color: inherit;
+  font-size: 12px;
 }
 .github-file-branch,
 .github-file-path {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 12px;
+  gap: 8px;
   align-items: end;
+}
+.github-file-branch {
+  color: var(--window-ink);
+  flex: none;
 }
 .github-file-branch label,
 .github-file-body label {
   display: grid;
   gap: 6px;
+  font-size: 14px;
+  font-weight: 550;
+  min-width: 0;
+}
+.github-file-branch label {
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr);
+  padding-inline-start: 6px;
 }
 .github-file-branch input,
-.github-file-body input {
+.github-file-body :is(input, textarea, select) {
   min-width: 0;
   width: 100%;
   min-height: 44px;
+  font-size: 16px;
+  font-weight: 400;
+}
+.github-file-body {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  padding: 14px;
+  border: 1px solid var(--window-edge);
+  border-radius: var(--gh-radius);
+  background: var(--window-screen);
+  box-shadow: var(--window-screen-shadow);
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.github-file-body > [role="alert"] {
+  color: var(--danger);
+}
+.github-file-body pre.github-file-text {
+  padding: 12px;
+  margin: 16px 0 0;
+  border-radius: var(--gh-radius);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font:
+    13px / 1.55 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+  border: 1px solid var(--line);
+  background: var(--paper);
+  color: var(--ink);
+  tab-size: 4;
+}
+.github-source {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.github-source > strong {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 14px;
+}
+.github-source svg,
+.github-file-entry svg {
+  color: var(--accent);
+  flex: none;
+}
+.github-source > code {
+  font-size: 12px;
+  color: var(--ink);
+  padding: 3px 6px;
+  background: var(--row-hover);
+  border-radius: 5px;
+}
+.github-file-path {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  margin-bottom: 10px;
+}
+.github-file-path span {
+  text-align: end;
+  overflow-wrap: anywhere;
+  font-size: 14px;
 }
 .github-file-entry {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   width: 100%;
-  min-height: 44px;
+  min-height: 50px;
+  padding: 8px;
   text-align: left;
   overflow-wrap: anywhere;
-}
-
-:is(.github-files, .github-file-review):focus {
-  outline: none;
-}
-.github-file-entry {
-  background: var(--window-screen);
+  font-size: 14px;
+  font-weight: 550;
   color: var(--ink);
   border-bottom: 1px solid var(--line);
   border-radius: 0;
   box-shadow: none;
 }
-.github-file-body {
-  padding: 12px;
-  border: 1px solid var(--window-edge);
-  border-radius: 8px;
-  background: var(--window-screen);
-  box-shadow: var(--window-screen-shadow);
+.github-file-entry span {
+  flex: 1;
+  min-width: 0;
 }
-.github-file-path {
-  grid-template-columns: auto minmax(0, 1fr);
-  margin-bottom: 12px;
+.github-file-entry svg:last-child {
+  color: var(--muted);
 }
-.github-file-path span {
-  text-align: end;
-  overflow-wrap: anywhere;
+.github-file-entry:is(:hover, :focus-visible, :active) {
+  background: var(--row-hover);
 }
-
-.github-file-review-tools {
+.github-file-empty {
+  padding: 22px 8px;
+  color: var(--muted);
+  text-align: center;
+}
+.github-file-review-tools,
+.github-file-management,
+.github-file-review > .file-copy-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
-  max-width: 520px;
-  margin-top: 12px;
 }
-
+.github-file-review > .file-copy-actions {
+  flex: none;
+}
+.github-file-review-tools {
+  margin-block: 10px;
+}
+.github-file-management {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+:root .workspace-window:is(.github-files, .github-file-review) :is(.secondary, .primary) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 44px;
+  font-size: 14px;
+  line-height: 1.3;
+  border-radius: var(--gh-radius);
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.github-file-review-tools > :last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
 .github-edit-destination,
-.github-pr-fields {
+.github-pr-fields,
+.github-file-action-form {
   display: grid;
   gap: 12px;
   margin-bottom: 16px;
@@ -111,47 +221,15 @@
 .github-edit-destination {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.github-edit-destination select,
-.github-pr-fields textarea {
-  width: 100%;
-  min-width: 0;
-  min-height: 44px;
-}
-.github-pr-fields textarea {
-  resize: vertical;
-}
-@media (max-width: 600px) {
-  .github-edit-destination {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.github-file-management {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-.github-file-management button {
-  min-width: 0;
-  min-height: 44px;
-}
 .github-file-action-form {
   margin-block: 12px;
-  display: grid;
-  gap: 12px;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  padding: 10px;
+  border: 1px solid var(--selection-edge);
+  background: var(--row-hover);
+  border-radius: var(--gh-radius);
 }
-.github-file-action-form label {
-  display: grid;
-  gap: 6px;
-}
-.github-file-action-form input {
-  width: 100%;
-  min-width: 0;
-  min-height: 44px;
-  box-sizing: border-box;
+.github-file-action-form :is(p, .github-file-review-tools) {
+  margin: 0;
 }
 .github-change-paths {
   list-style: none;
@@ -163,15 +241,62 @@
   display: grid;
   grid-template-columns: 100px minmax(0, 1fr);
   gap: 8px;
+  align-items: baseline;
+  padding-block: 9px;
+  border-block: 1px solid var(--line);
 }
 .github-change-paths span {
   overflow-wrap: anywhere;
 }
-@media (max-width: 520px) {
+@container github-window (max-width: 570px) {
+  .github-edit-destination {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .github-file-body {
+    padding: 10px;
+  }
   .github-file-management {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .github-file-management button:first-child {
     grid-column: 1 / -1;
+  }
+  :root .workspace-window:is(.github-files, .github-file-review) :is(.secondary, .primary) {
+    padding: 6px 4px;
+    gap: 4px;
+    font-size: 13px;
+  }
+  .github-file-review-tools,
+  .github-file-management,
+  .github-file-review > .file-copy-actions {
+    gap: 6px;
+  }
+}
+@container github-window (max-width: 365px) {
+  .github-file-body {
+    padding: 8px;
+  }
+  .github-file-branch label {
+    padding: 0;
+    gap: 4px;
+    font-size: 13px;
+  }
+  .github-file-review-tools svg,
+  .github-file-path button svg {
+    display: none;
+  }
+  .github-change-paths li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+}
+@media (max-width: 600px), (max-height: 500px) {
+  :root[data-theme] dialog.workspace-window:is(.github-files, .github-file-review)[open] {
+    width: calc(100vw - 8px);
+    height: calc(var(--app-height, 100dvh) - 8px);
+    max-height: calc(var(--app-height, 100dvh) - 8px);
+    padding: max(5px, env(safe-area-inset-top)) max(5px, env(safe-area-inset-right))
+      max(5px, env(safe-area-inset-bottom)) max(5px, env(safe-area-inset-left));
+    gap: 6px;
   }
 }

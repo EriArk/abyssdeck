@@ -1,5 +1,7 @@
 # Independent Windows Computer Use
 
+For the elementary OS implementation, see [Linux desktop and browser](LINUX_DESKTOP.md).
+
 The optional `codexweb_computer_use` MCP server lets Codex work with ordinary
 applications in the configured Windows user's logged-in, unlocked desktop.
 The desktop Codex application may be closed. The normal main Companion, native

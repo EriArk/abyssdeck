@@ -5,9 +5,10 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { QueueService } from "../apps/hub/dist/queue.js";
+import { QueueService, registerQueue } from "../apps/hub/dist/queue.js";
 import { Sessions } from "../apps/hub/dist/sessions.js";
 import { Store } from "../apps/hub/dist/store.js";
+import Fastify from "../apps/hub/node_modules/fastify/fastify.js";
 import { configSchema, HubError, questionReplyText } from "../packages/shared/dist/index.js";
 import { capabilityReply } from "./fixtures.mjs";
 
@@ -32,6 +33,12 @@ class Rpc extends EventEmitter {
       return { turn };
     }
     if (method === "thread/queue/list") return { data: this.queue };
+    if (method === "thread/queue/reorder") {
+      const byId = new Map(this.queue.map((q) => [q.id, q]));
+      assert.deepEqual(p.queuedSubmissionIds.toSorted(), [...byId.keys()].sort());
+      this.queue = p.queuedSubmissionIds.map((id) => byId.get(id));
+      return {};
+    }
     if (method === "thread/queue/add") {
       // Native QueuedSubmission field order from the generated protocol.
       const q = { id: randomUUID(), input: p.input, clientUserMessageId: p.clientUserMessageId };
@@ -62,6 +69,381 @@ class Rpc extends EventEmitter {
     this.closed = true;
   }
 }
+
+const submission = (text) => ({
+  id: randomUUID(),
+  clientUserMessageId: randomUUID(),
+  input: [{ type: "text", text }],
+});
+
+test("native order interleaves external and Hub entries, preserving attachments and separate receipts", async (t) => {
+  const f = await setup();
+  t.after(() => f.close());
+  const { store, sessions, rpc, queue, t: thread } = f;
+  const file = await sessions.attachments.put(thread.id, "plan.txt", Buffer.from("Queue fixture"));
+  const accepted = await queue.add(thread.id, "Consumed", [], randomUUID());
+  rpc.queue = [];
+  const a = await queue.add(thread.id, "First", [file.id], randomUUID());
+  const b = submission("External");
+  b.input.push({ type: "localImage", path: "/private/fixture.png" });
+  rpc.queue.push(b);
+  const c = await queue.add(thread.id, "Third", [], randomUUID());
+  const unknown = submission("Unconfirmed");
+  store.db
+    .prepare("INSERT INTO queue_transfers VALUES(?,?,?,'unknown')")
+    .run(thread.id, unknown.id, JSON.stringify(unknown));
+  sessions.owns = async () => false;
+  const before = await queue.list(thread.id);
+  assert.equal(before.canSteer, false);
+  assert.match(before.orderRevision, /^[a-f0-9]{64}$/);
+  assert.deepEqual(
+    before.items.slice(0, 3).map((v) => v.id),
+    [a.id, b.id, c.id],
+  );
+  assert(!JSON.stringify(before).includes("/private"));
+  const receipts = () => store.db.prepare("SELECT * FROM queue_transfers ORDER BY id").all();
+  const original = receipts();
+  const target = [c.id, b.id, a.id];
+  const calls = rpc.calls.length;
+  b.input[0] = { text: "External", type: "text" };
+  await queue.reorder(thread.id, before.orderRevision, target);
+  assert.deepEqual(rpc.calls.slice(calls), [
+    { method: "thread/queue/list", p: { threadId: thread.codexThreadId, limit: 100 } },
+    {
+      method: "thread/queue/reorder",
+      p: { threadId: thread.codexThreadId, queuedSubmissionIds: target },
+    },
+  ]);
+  assert.deepEqual(receipts(), original);
+  assert.equal(rpc.queue[1], b);
+  const after = await new QueueService(sessions, store).list(thread.id);
+  assert.notEqual(after.orderRevision, before.orderRevision);
+  assert.deepEqual(
+    after.items.slice(0, 3).map((v) => v.id),
+    target,
+  );
+  assert.equal(after.items[2].attachments[0].id, file.id);
+  assert.equal(after.items[2].revision, a.revision);
+  assert.equal(after.items.find((v) => v.id === accepted.id).state, "accepted");
+  assert.equal(after.items.find((v) => v.id === unknown.id).state, "unknown");
+  assert.equal(
+    store
+      .events(thread.id)
+      .filter((e) => e.type === "queue.changed" && e.payload.action === "reorder").length,
+    1,
+  );
+  await queue.reorder(thread.id, after.orderRevision, target);
+  assert.equal(rpc.calls.filter((c) => c.method === "thread/queue/reorder").length, 1);
+});
+
+test("a list arriving before add acknowledgement shows the matching entry once at its native position", async (t) => {
+  const f = await setup();
+  t.after(() => f.close());
+  const {
+    queue,
+    rpc,
+    t: { id },
+  } = f;
+  const first = submission("Same wording");
+  const last = submission("Same wording");
+  rpc.queue = [first];
+  const request = rpc.request.bind(rpc);
+  rpc.request = async (method, p) => {
+    const response = await request(method, p);
+    if (method === "thread/queue/add") {
+      rpc.queue.push(last);
+      const snapshot = await queue.list(id);
+      assert.deepEqual(
+        snapshot.items.map((q) => [q.id, q.state]),
+        [
+          [first.id, "queued"],
+          [response.queuedSubmission.id, "enqueue_pending"],
+          [last.id, "queued"],
+        ],
+      );
+      assert.equal(snapshot.orderRevision, undefined);
+    }
+    return response;
+  };
+  const added = await queue.add(id, "Same wording", [], randomUUID());
+  const confirmed = await queue.list(id);
+  assert.deepEqual(
+    confirmed.items.map((q) => q.id),
+    [first.id, added.id, last.id],
+  );
+  assert(confirmed.orderRevision);
+  assert.equal(rpc.calls.filter((v) => v.method === "thread/queue/add").length, 1);
+});
+
+test("an in-flight list from a different binding cannot reconcile an uncertain enqueue", async (t) => {
+  const f = await setup();
+  t.after(() => f.close());
+  const {
+    queue,
+    sessions,
+    store,
+    rpc,
+    t: { id },
+  } = f;
+  const q = submission("Retain the receipt");
+  rpc.queue = [q, submission("Second")];
+  const stored = JSON.stringify({ ...q, id: q.clientUserMessageId });
+  store.db
+    .prepare("INSERT INTO queue_transfers VALUES(?,?,?,'enqueue_unknown')")
+    .run(id, q.clientUserMessageId, stored);
+  const request = rpc.request.bind(rpc);
+  rpc.request = async (method, p) => {
+    const response = await request(method, p);
+    if (method === "thread/queue/list") sessions.executionBinding = "replacement";
+    return response;
+  };
+  await assert.rejects(queue.list(id), { code: "QUEUE_CHANGED" });
+  const row = store.db
+    .prepare("SELECT * FROM queue_transfers WHERE threadId=? AND id=?")
+    .get(id, q.clientUserMessageId);
+  assert.equal(row.state, "enqueue_unknown");
+  assert.equal(row.value, stored);
+});
+
+test("reorder requires a fresh, unique permutation of the whole native queue on the exact source", async (t) => {
+  const f = await setup();
+  t.after(() => f.close());
+  const {
+    queue,
+    sessions,
+    store,
+    rpc,
+    t: { id },
+  } = f;
+  const [a, b, c] = ["a", "b", "c"].map(submission);
+  rpc.queue = [a, b, c];
+  const { orderRevision } = await queue.list(id);
+  const target = [c.id, a.id, b.id];
+  const stale = (ids = target, threadId = id) =>
+    assert.rejects(queue.reorder(threadId, orderRevision, ids), { code: "QUEUE_CHANGED" });
+  const offset = rpc.calls.length;
+  await stale([a.id, b.id]);
+  await stale([b.id, c.id, c.id]);
+  await stale([b.id, c.id, randomUUID()]);
+  await stale([...target, randomUUID()]);
+  await stale(target, store.createThread("p", randomUUID(), "Other").id);
+  sessions.executionBinding = "other-runtime";
+  await stale();
+  sessions.executionBinding = "";
+  rpc.queue = [b, a, c];
+  await stale();
+  rpc.queue = [a, b];
+  await stale();
+  rpc.queue = [a, b, c, submission("d")];
+  await stale();
+  rpc.queue = [a, b, { ...c, clientUserMessageId: randomUUID() }];
+  await stale();
+  rpc.queue = [
+    a,
+    b,
+    { ...c, input: [...c.input, { type: "skill", name: "tool", path: "fixture" }] },
+  ];
+  await stale();
+  rpc.queue = [a, a, c];
+  await assert.rejects(queue.reorder(id, orderRevision, target), {
+    code: "INVALID_QUEUE_RESPONSE",
+  });
+  rpc.queue = [a, b, c];
+  store.db
+    .prepare("INSERT INTO queue_transfers VALUES(?,?,?,'unknown')")
+    .run(id, b.id, JSON.stringify(b));
+  const mixed = await queue.list(id);
+  assert.equal(mixed.items[1].state, "unknown");
+  assert.equal(mixed.orderRevision, undefined);
+  await stale();
+  const request = rpc.request.bind(rpc);
+  rpc.request = async (method, params) => ({
+    ...(await request(method, params)),
+    nextCursor: "incomplete",
+  });
+  await assert.rejects(queue.reorder(id, orderRevision, target), { code: "QUEUE_LIMIT" });
+  assert(rpc.calls.slice(offset).every((v) => v.method === "thread/queue/list"));
+});
+
+test("archive, late handoff and revoked execution refuse reordering without acquiring a writer", async (t) => {
+  const f = await setup();
+  t.after(() => f.close());
+  const {
+    rpc,
+    queue,
+    store,
+    sessions,
+    t: { id },
+  } = f;
+  rpc.queue = [submission("one"), submission("two")];
+  const { orderRevision } = await queue.list(id);
+  const move = () => queue.reorder(id, orderRevision, rpc.queue.map((q) => q.id).reverse());
+  const offset = rpc.calls.length;
+  store.db.prepare("UPDATE threads SET historyMode='saved' WHERE id=?").run(id);
+  assert.equal((await queue.list(id)).available, false);
+  await assert.rejects(move(), { code: "NATIVE_HISTORY_UNAVAILABLE" });
+  store.db.prepare("UPDATE threads SET historyMode=NULL, archived=1 WHERE id=?").run(id);
+  await assert.rejects(move(), { code: "THREAD_ARCHIVED" });
+  assert.equal(rpc.calls.length, offset);
+  store.db.prepare("UPDATE threads SET archived=0 WHERE id=?").run(id);
+  const request = rpc.request.bind(rpc);
+  let release = true;
+  rpc.request = async (method, p) => {
+    const response = await request(method, p);
+    if (method === "thread/queue/list") {
+      if (release) store.setPreferences({ machineClients: { pc: "desktop" } });
+      else
+        sessions.authorizeExecution = () => {
+          throw new HubError(403, "REVOKED", "Revoked");
+        };
+    }
+    return response;
+  };
+  await assert.rejects(move(), { code: "MACHINE_RELEASED" });
+  release = false;
+  store.setPreferences({ machineClients: { pc: "web" } });
+  await assert.rejects(move(), { code: "REVOKED" });
+  sessions.authorizeExecution = () => {};
+  assert(rpc.calls.slice(offset).every((v) => v.method === "thread/queue/list"));
+});
+
+test("reorder endpoint serializes with every queue write and never replays acknowledged or uncertain requests", async (t) => {
+  const f = await setup();
+  const app = Fastify();
+  t.after(async () => {
+    await app.close();
+    await f.close();
+  });
+  const {
+    sessions,
+    store,
+    rpc,
+    t: { id },
+  } = f;
+  const queue = registerQueue(app, sessions, store);
+  app.setErrorHandler((error, _request, response) =>
+    response
+      .code(error.name === "ZodError" ? 400 : error.statusCode || 500)
+      .send({ code: error.code }),
+  );
+  rpc.queue = [submission("a"), submission("b")];
+  const endpoint = `/api/threads/${id}/queue`;
+  const get = async () => (await app.inject({ url: endpoint })).json();
+  const before = await get();
+  const body = {
+    orderRevision: before.orderRevision,
+    queuedSubmissionIds: before.items.map((q) => q.id).reverse(),
+  };
+  const post = async (key, payload = body) =>
+    app.inject({
+      method: "POST",
+      url: `${endpoint}/reorder`,
+      headers: key ? { "idempotency-key": key } : {},
+      payload,
+    });
+  assert.equal((await post()).statusCode, 400);
+  assert.equal((await post(randomUUID(), { ...body, input: [] })).statusCode, 400);
+  assert.equal((await post(randomUUID(), { ...body, orderRevision: "invalid" })).statusCode, 400);
+  assert.equal((await post(randomUUID(), { ...body, queuedSubmissionIds: [] })).statusCode, 400);
+  const request = rpc.request.bind(rpc);
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  let lose = false;
+  rpc.request = async (method, p) => {
+    if (method !== "thread/queue/reorder") return request(method, p);
+    entered.resolve();
+    await release.promise;
+    const result = await request(method, p);
+    if (lose) throw new HubError(504, "CODEX_REQUEST_TIMEOUT", "Lost reorder acknowledgement");
+    return result;
+  };
+  const key = randomUUID();
+  const inFlight = post(key);
+  await Promise.race([entered.promise, inFlight.then((r) => assert.fail(r.body))]);
+  try {
+    assert.equal((await post(key)).json().code, "COMMAND_PENDING");
+    assert.equal((await post(randomUUID())).json().code, "QUEUE_BUSY");
+    await assert.rejects(
+      queue.whenEmpty(id, async () => assert.fail("unexpected dispatch")),
+      { code: "QUEUE_BUSY" },
+    );
+    await assert.rejects(queue.change(id, before.items[0].id, before.items[0].revision, "delete"), {
+      code: "QUEUE_BUSY",
+    });
+    await assert.rejects(queue.add(id, "blocked", [], randomUUID()), { code: "QUEUE_BUSY" });
+  } finally {
+    release.resolve();
+  }
+  assert.deepEqual((await inFlight).json(), { ok: true });
+  assert.deepEqual((await post(key)).json(), { ok: true });
+  const after = await get();
+  const reverse = {
+    orderRevision: after.orderRevision,
+    queuedSubmissionIds: before.items.map((q) => q.id),
+  };
+  assert.equal((await post(key, reverse)).json().code, "IDEMPOTENCY_CONFLICT");
+  assert.equal((await post(randomUUID())).json().code, "QUEUE_CHANGED");
+  lose = true;
+  const uncertain = randomUUID();
+  assert.equal((await post(uncertain, reverse)).json().code, "CODEX_REQUEST_TIMEOUT");
+  assert.equal((await post(uncertain, reverse)).json().code, "COMMAND_OUTCOME_UNKNOWN");
+  assert.deepEqual((await get()).items, before.items);
+  assert.equal(
+    store.db.prepare("SELECT state FROM commands WHERE key=?").get(uncertain).state,
+    "unknown",
+  );
+  assert.equal(rpc.calls.filter((v) => v.method === "thread/queue/reorder").length, 2);
+  assert.equal(rpc.calls.filter((v) => v.method === "turn/start").length, 1);
+  assert(
+    !rpc.calls.some((v) =>
+      ["thread/queue/add", "thread/queue/start", "turn/steer", "thread/queue/delete"].includes(
+        v.method,
+      ),
+    ),
+  );
+});
+
+test("only an explicit unsupported method hides reordering on that native connection", async (t) => {
+  const f = await setup();
+  t.after(() => f.close());
+  const {
+    rpc,
+    sessions,
+    queue,
+    t: { id },
+  } = f;
+  rpc.queue = [submission("first"), submission("second")];
+  const { orderRevision, items } = await queue.list(id);
+  const request = rpc.request.bind(rpc);
+  let unsupported = false;
+  let writes = 0;
+  rpc.request = async (method, p) => {
+    if (method === "thread/queue/reorder") {
+      writes++;
+      throw unsupported
+        ? new HubError(501, "CODEX_METHOD_UNSUPPORTED", "Unsupported")
+        : new HubError(502, "CODEX_RPC_ERROR", "Native refusal");
+    }
+    return request(method, p);
+  };
+  const move = () => queue.reorder(id, orderRevision, items.map((q) => q.id).reverse());
+  await assert.rejects(move(), { code: "CODEX_RPC_ERROR" });
+  assert.equal((await queue.list(id)).orderRevision, orderRevision);
+  unsupported = true;
+  await assert.rejects(move(), { code: "CODEX_METHOD_UNSUPPORTED" });
+  const blocked = await queue.list(id);
+  assert.equal(blocked.available, true);
+  assert.deepEqual(blocked.items, items);
+  assert.equal(blocked.orderRevision, undefined);
+  await assert.rejects(move(), { code: "CODEX_METHOD_UNSUPPORTED" });
+  assert.equal(writes, 2);
+  const replacement = new Rpc();
+  replacement.queue = rpc.queue;
+  sessions.queueClient = async () => replacement;
+  assert.equal((await queue.list(id)).orderRevision, orderRevision);
+  await move();
+  assert.equal(replacement.calls.at(-1).method, "thread/queue/reorder");
+});
 
 test("accepted queue messages remain visible across consumption and reopening until the exact user event", async () => {
   const f = await setup();

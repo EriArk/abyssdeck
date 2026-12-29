@@ -13,6 +13,7 @@ export function PinnedList<T extends { id: string; pinned?: boolean; pinnedOrder
   searching = false,
   activeBeforePinned = true,
   unpinnedPrefix,
+  renderOthers,
 }: {
   items: T[];
   renderItem: (item: T) => ReactNode;
@@ -22,6 +23,7 @@ export function PinnedList<T extends { id: string; pinned?: boolean; pinnedOrder
   searching?: boolean;
   activeBeforePinned?: boolean;
   unpinnedPrefix?: ReactNode;
+  renderOthers?: (items: T[]) => ReactNode;
 }) {
   const key = "pinned-panel:" + storageKey;
   const read = useCallback(() => {
@@ -60,6 +62,7 @@ export function PinnedList<T extends { id: string; pinned?: boolean; pinnedOrder
       return Number(active(b)) - Number(active(a)) || recent(b) - recent(a);
     });
   const open = expanded || searching;
+  const others = items.filter((item) => !item.pinned && !active(item));
   return (
     <>
       {activeBeforePinned && items.filter((item) => !item.pinned && active(item)).map(renderItem)}
@@ -92,7 +95,7 @@ export function PinnedList<T extends { id: string; pinned?: boolean; pinnedOrder
       )}
       {unpinnedPrefix}
       {!activeBeforePinned && items.filter((item) => !item.pinned && active(item)).map(renderItem)}
-      {items.filter((item) => !item.pinned && !active(item)).map(renderItem)}
+      {renderOthers ? renderOthers(others) : others.map(renderItem)}
     </>
   );
 }

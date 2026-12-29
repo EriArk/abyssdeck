@@ -20,6 +20,18 @@ export function Login({
   team?: boolean;
   onLogin: (session: Session) => void;
 }) {
+  const [reveal, setReveal] = useState(false);
+  useEffect(() => {
+    const conceal = () => setReveal(false);
+    document.addEventListener("visibilitychange", conceal);
+    window.addEventListener("pagehide", conceal);
+    window.addEventListener("hashchange", conceal);
+    return () => {
+      document.removeEventListener("visibilitychange", conceal);
+      window.removeEventListener("pagehide", conceal);
+      window.removeEventListener("hashchange", conceal);
+    };
+  }, []);
   const [password, setPassword] = useState(""),
     [confirmation, setConfirmation] = useState(""),
     [busy, setBusy] = useState(false),
@@ -39,6 +51,8 @@ export function Login({
   }, []);
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (busy) return;
+    setReveal(false);
     setError("");
     if (settingPassword && password !== confirmation) {
       setError("Пароли не совпадают");
@@ -87,32 +101,23 @@ export function Login({
   }
   return (
     <main className="login-page">
-      <div className="login-brand">
-        <img src="/icon.svg" alt="" width="38" height="38" />
-        <span>
-          AbyssDeck<span className="brand-light"> / workspace</span>
-        </span>
-      </div>
       <section className="login-card">
-        <div className="eyebrow">
-          <Icon name="lock" size={14} /> Личное пространство
+        <div className="login-brand">
+          <img src="/icon.svg" alt="" width="42" height="42" />
+          <span>AbyssDeck</span>
         </div>
         <h1>
           {joining
-            ? "Твоё личное пространство."
+            ? "Создать аккаунт"
             : recovery
-              ? "Новый пароль."
+              ? "Новый пароль"
               : requiresSetup
-                ? "Начнём с твоего пароля."
-                : "Твои проекты ждут."}
+                ? "Первый вход"
+                : "Вход"}
         </h1>
-        <p className="muted">
-          {settingPassword
-            ? "Задай пароль для входа с телефона, планшета и компьютера."
-            : team
-              ? "Войди в свой аккаунт."
-              : "Один пароль — и ты снова в работе."}
-        </p>
+        {settingPassword && token && (
+          <p className="muted">Придумай пароль для входа с любого устройства.</p>
+        )}
         {settingPassword && !token ? (
           <div className="notice">
             {recovery
@@ -153,17 +158,31 @@ export function Login({
               </>
             )}
             <label htmlFor="password">{settingPassword ? "Придумай пароль" : "Пароль"}</label>
-            <input
-              id="password"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete={settingPassword ? "new-password" : "current-password"}
-              required
-              minLength={settingPassword ? 12 : 1}
-              maxLength={1024}
-              placeholder={settingPassword ? "Не менее 12 символов" : "Введи свой пароль"}
-            />
+            <div className="login-password">
+              <input
+                id="password"
+                type={reveal ? "text" : "password"}
+                spellCheck={false}
+                autoCorrect="off"
+                autoCapitalize="none"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete={settingPassword ? "new-password" : "current-password"}
+                required
+                minLength={settingPassword ? 12 : 1}
+                maxLength={1024}
+                placeholder={settingPassword ? "Не менее 12 символов" : undefined}
+              />
+              <button
+                className="icon-button"
+                type="button"
+                aria-label={reveal ? "Скрыть пароль" : "Показать пароль"}
+                aria-controls="password"
+                onClick={() => setReveal((v) => !v)}
+              >
+                <Icon name={reveal ? "hide" : "eye"} size={19} />
+              </button>
+            </div>
             {settingPassword && (
               <>
                 <label htmlFor="confirm-password">Повтори пароль</label>
@@ -190,11 +209,7 @@ export function Login({
             </button>
           </form>
         )}
-        <div className="login-footer">
-          <span className="status-dot" /> Windows · сервер · твой браузер
-        </div>
       </section>
-      <p className="login-caption">Меньше переключений. Больше законченных дел.</p>
     </main>
   );
 }

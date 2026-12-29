@@ -1,14 +1,23 @@
+import { createHmac, randomBytes } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join, posix, win32 } from "node:path";
+import { PassThrough } from "node:stream";
 import { copyProjectFile, inspectProject } from "@codex-web/machines";
-import { type CachedProjectGit, HubError, type ProjectGit } from "@codex-web/shared";
+import {
+  type CachedProjectGit,
+  HubError,
+  type ProjectDirectory,
+  type ProjectGit,
+} from "@codex-web/shared";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
+import type { Auth } from "./auth.js";
+import { verifiedFileMatches } from "./file-matches.js";
 import { registerFileTools } from "./file-tools.js";
 import type { Sessions } from "./sessions.js";
 
-export function registerProjectInspector(app: FastifyInstance, sessions: Sessions) {
+export function registerProjectInspector(app: FastifyInstance, sessions: Sessions, auth: Auth) {
   registerFileTools(app, sessions);
   const path = z.string().max(2048).default("");
   let pending = 0;
@@ -53,6 +62,137 @@ export function registerProjectInspector(app: FastifyInstance, sessions: Session
     if (project.unassigned) throw new HubError(400, "PROJECT_REQUIRED", "Сначала выбери проект.");
     return { project, machine: sessions.catalog.machine(project.machineId) };
   };
+  // A watch is offered only for a successfully read directory. Its scope binds
+  // the account, current checkout, machine, project and normalized relative path.
+  const watchKey = randomBytes(32);
+  const scope = (req: FastifyRequest, relative: string) => {
+    const { machine, project } = context(req);
+    if (
+      machine.codex.enabled === false ||
+      sessions.catalog.isServerArchived(project) ||
+      sessions.catalog.library.get("project", project.id)?.archived
+    )
+      return;
+    return createHmac("sha256", watchKey)
+      .update(
+        JSON.stringify([
+          auth.session(req).tokenHash,
+          project.id,
+          project.sourceId,
+          machine.id,
+          project.workingDirectory,
+          relative,
+        ]),
+      )
+      .digest("hex");
+  };
+  const watches = new Set<AbortController>();
+  app.addHook("preClose", async () => {
+    for (const c of watches) c.abort();
+  });
+  app.get("/api/projects/:id/files/find", async (req, reply) => {
+    const { q, checkout } = z
+      .object({
+        q: z.string().trim().min(2).max(120),
+        checkout: z.string().regex(/^[a-f0-9]{64}$/),
+      })
+      .strict()
+      .parse(req.query);
+    const { project, machine } = context(req);
+    const check = () => {
+      sessions.authorizeExecution();
+      if (
+        reply.raw.destroyed ||
+        checkout !== sessions.catalog.fileSearchScope(context(req).project)
+      )
+        throw new HubError(409, "DIRECTORY_CHANGED", "Рабочая копия изменилась. Повтори поиск.");
+    };
+    check();
+    return bounded(async () => {
+      check();
+      // Prove the same physical directory as Files before touching the index.
+      const folder = await inspectProject(machine, project.workingDirectory, {
+        op: "watchDirectory",
+        path: "",
+      });
+      if (!("path" in folder) || folder.path !== "")
+        throw new HubError(409, "DIRECTORY_CHANGED", "Не удалось проверить папку проекта.");
+      check();
+      const hits = await sessions.findProjectFiles(project.id, q, check);
+      const files = await verifiedFileMatches(machine, project.workingDirectory, hits);
+      check();
+      return { checkout, files };
+    });
+  });
+  app.get("/api/projects/:id/files/watch", async (req, reply) => {
+    const q = z
+      .object({ path, watch: z.string().regex(/^[a-f0-9]{64}$/) })
+      .strict()
+      .parse(req.query);
+    const { project, machine } = context(req);
+    const check = () => {
+      sessions.authorizeExecution();
+      if (q.watch !== scope(req, q.path))
+        throw new HubError(409, "DIRECTORY_CHANGED", "Рабочая копия изменилась.");
+    };
+    check();
+    if (watches.size >= 6) throw busy();
+    const controller = new AbortController();
+    const stream = new PassThrough();
+    const close = () => controller.abort();
+    const send = (value: unknown) => {
+      if (controller.signal.aborted) return;
+      if (stream.destroyed || reply.raw.destroyed || !stream.write(JSON.stringify(value) + "\n"))
+        close();
+    };
+    watches.add(controller);
+    reply.raw.once("close", close);
+    stream.once("close", close);
+    const heartbeat = setInterval(() => {
+      try {
+        check();
+        send({ keepAlive: true });
+      } catch {
+        close();
+      }
+    }, 30000);
+    heartbeat.unref();
+    controller.signal.addEventListener(
+      "abort",
+      () => {
+        watches.delete(controller);
+        clearInterval(heartbeat);
+        stream.end();
+      },
+      { once: true },
+    );
+    const start = async () => {
+      const result = await bounded(() =>
+        inspectProject(machine, project.workingDirectory, { op: "watchDirectory", path: q.path }),
+      );
+      if (!("path" in result) || result.path !== q.path) throw new Error("Path changed");
+      const { modifiedAtMs } = await sessions.observeDirectory(project.id, {
+        machine,
+        root: project.workingDirectory,
+        relative: q.path,
+        signal: controller.signal,
+        check,
+        changed: () => send({ changed: true }),
+        lost: close,
+      });
+      send({ ready: true, modifiedAtMs });
+    };
+    void start().catch(() => {
+      send({ available: false });
+      close();
+    });
+    return reply
+      .type("application/x-ndjson")
+      .header("X-Content-Type-Options", "nosniff")
+      .header("Cache-Control", "no-store, no-transform")
+      .header("X-Accel-Buffering", "no")
+      .send(stream);
+  });
   app.get("/api/projects/:id/files", async (req) => {
     const { project, machine } = context(req),
       q = z
@@ -65,9 +205,17 @@ export function registerProjectInspector(app: FastifyInstance, sessions: Session
         })
         .strict()
         .parse(req.query);
-    return bounded(() =>
+    const directory = (await bounded(() =>
       inspectProject(machine, project.workingDirectory, { op: "directory", ...q }),
-    );
+    )) as ProjectDirectory;
+    const current = context(req);
+    if (
+      current.machine.id !== machine.id ||
+      current.project.workingDirectory !== project.workingDirectory ||
+      current.project.sourceId !== project.sourceId
+    )
+      throw new HubError(409, "DIRECTORY_CHANGED", "Рабочая копия изменилась.");
+    return { ...directory, watch: scope(req, directory.path) };
   });
   app.get("/api/projects/:id/git", async (req) => {
     const { project, machine } = context(req);

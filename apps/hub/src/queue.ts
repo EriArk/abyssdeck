@@ -1,12 +1,17 @@
 import { createHash } from "node:crypto";
-import { chatQuestionReplies, chatQuestions, HubError } from "@codex-web/shared";
+import type { CodexClient } from "@codex-web/codex";
+import { chatQuestionReplies, chatQuestions, HubError, NotSubmittedError } from "@codex-web/shared";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import type { Sessions } from "./sessions.js";
-import type { Store } from "./store.js";
+import type { Store, ThreadRecord } from "./store.js";
 
 type Input = Record<string, unknown>[];
 type Submission = { id: string; clientUserMessageId: string; input: Input };
+const orderChanged = () =>
+  new HubError(409, "QUEUE_CHANGED", "Очередь изменилась. Проверь порядок сообщений.");
+const reorderUnsupported = () =>
+  new HubError(501, "CODEX_METHOD_UNSUPPORTED", "Этот Codex не поддерживает изменение порядка.");
 const obj = (v: unknown): Record<string, unknown> =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 // Compare queue content, not native JSON property order or transport metadata.
@@ -30,6 +35,7 @@ const digest = (v: Submission) =>
     .digest("hex");
 export class QueueService {
   private locks = new Set<string>();
+  private reorderUnavailable = new WeakSet<CodexClient>();
   constructor(
     private sessions: Sessions,
     private store: Store,
@@ -76,6 +82,12 @@ export class QueueService {
   }
   private async locked<T>(id: string, fn: () => Promise<T>): Promise<T> {
     if (this.locks.has(id)) throw new HubError(409, "QUEUE_BUSY", "Дождись обновления очереди");
+    if (this.store.thread(id).historyMode === "saved")
+      throw new HubError(
+        409,
+        "NATIVE_HISTORY_UNAVAILABLE",
+        "Серверный архив доступен только для чтения.",
+      );
     this.locks.add(id);
     try {
       return await this.sessions.withThreadWrite(id, fn);
@@ -89,7 +101,7 @@ export class QueueService {
   /** Scheduled work waits behind the existing queue and shares its mutation lock. */
   async whenEmpty<T>(id: string, send: () => Promise<T>): Promise<T> {
     return this.locked(id, async () => {
-      const queue = await this.native(id);
+      const { native: queue } = await this.native(id);
       if (
         queue.length ||
         this.store.db
@@ -100,11 +112,18 @@ export class QueueService {
       return send();
     });
   }
-  private async native(id: string): Promise<Submission[]> {
-    const t = this.sessions.thread(id),
-      rpc = await this.sessions.queueClient(id);
+  private async native(id: string) {
+    const thread = this.store.thread(id);
+    const source = this.queueSource(thread);
+    const rpc = await this.sessions.queueClient(id);
+    const native = await this.readNative(rpc, thread.codexThreadId);
+    // Never reconcile receipts or use a list from a previous binding.
+    if (source !== this.queueSource(this.store.thread(id))) throw orderChanged();
+    return { thread, rpc, native, source };
+  }
+  private async readNative(rpc: CodexClient, threadId: string): Promise<Submission[]> {
     const response = await rpc.request("thread/queue/list", {
-      threadId: t.codexThreadId,
+      threadId,
       limit: 100,
     });
     if (!Array.isArray(response.data))
@@ -119,16 +138,94 @@ export class QueueService {
         "QUEUE_LIMIT",
         "Слишком много сообщений в очереди. Открой очередь в Codex",
       );
+    const ids = new Set<string>();
     return response.data.map((v) => {
       const q = obj(v);
       if (
         typeof q.id !== "string" ||
+        !q.id ||
+        ids.has(q.id) ||
         typeof q.clientUserMessageId !== "string" ||
         !Array.isArray(q.input)
       )
         throw new HubError(502, "INVALID_QUEUE_RESPONSE", "Codex вернул непонятный формат очереди");
+      ids.add(q.id);
       return { id: q.id, clientUserMessageId: q.clientUserMessageId, input: q.input as Input };
     });
+  }
+  private queueSource(t: ThreadRecord) {
+    if (t.historyMode === "saved" || t.archived)
+      throw new HubError(409, "THREAD_ARCHIVED", "В архиве нет активной очереди.");
+    const project = this.sessions.project(t.projectId);
+    const library = this.sessions.catalog.library;
+    const folder = library.get("project", t.projectId);
+    const chat = library.get("thread", t.codexThreadId);
+    if (
+      chat?.archived ||
+      chat?.deleted ||
+      folder?.archived ||
+      folder?.deleted ||
+      this.sessions.catalog.isServerArchived(project)
+    )
+      throw new HubError(409, "THREAD_ARCHIVED", "В архиве нет активной очереди.");
+    return JSON.stringify([
+      this.sessions.executionBinding,
+      t.id,
+      t.projectId,
+      project.machineId,
+      project.sourceId,
+      project.workingDirectory,
+      t.codexThreadId,
+      t.workingDirectory || project.workingDirectory,
+    ]);
+  }
+  /** Only the native list owns ordering. Receipts add state to the matching
+   * submission, or remain separately visible while awaiting the user event. */
+  private entries(id: string, native: Submission[]) {
+    const held = new Map(
+      this.store.db
+        .prepare("SELECT id,value,state FROM queue_transfers WHERE threadId=?")
+        .all(id)
+        .map(
+          (v) =>
+            [
+              String(v.id),
+              { submission: JSON.parse(String(v.value)) as Submission, state: String(v.state) },
+            ] as const,
+        ),
+    );
+    const queued = native.map((q) => {
+      // A queue/changed notification can arrive before the add response. At
+      // that point the Hub transfer is still keyed by the client message ID.
+      const key =
+        held.get(q.clientUserMessageId)?.state === "enqueue_pending" ? q.clientUserMessageId : q.id;
+      const receipt = held.get(key);
+      if (receipt && receipt.submission.clientUserMessageId !== q.clientUserMessageId)
+        throw orderChanged();
+      held.delete(key);
+      return { submission: q, state: receipt?.state ?? "queued", revision: digest(q) };
+    });
+    return { queued, held };
+  }
+  private orderRevision(
+    source: string,
+    rpc: CodexClient,
+    { queued, held }: ReturnType<QueueService["entries"]>,
+  ) {
+    if (queued.length < 2 || queued.length > 100 || this.reorderUnavailable.has(rpc)) return;
+    const unresolved = new Set(Array.from(held.values(), (v) => v.submission.clientUserMessageId));
+    if (
+      queued.some(
+        ({ state, submission }) =>
+          state !== "queued" ||
+          unresolved.has(submission.clientUserMessageId) ||
+          submission.id.length > 100,
+      )
+    )
+      return;
+    return createHash("sha256")
+      .update(JSON.stringify([source, queued.map((q) => q.revision)]))
+      .digest("hex");
   }
   private held(id: string, qid: string) {
     const row = this.store.db
@@ -138,7 +235,7 @@ export class QueueService {
       ? { submission: JSON.parse(String(row.value)) as Submission, state: String(row.state) }
       : undefined;
   }
-  private public(id: string, q: Submission, state = "queued") {
+  private public(id: string, q: Submission, state = "queued", revision = digest(q)) {
     const content = q.input.filter((v) => v.type === "text").map((v) => String(v.text ?? ""));
     const files = this.store.db
       .prepare("SELECT * FROM attachments WHERE threadId=? AND messageId=?")
@@ -147,7 +244,7 @@ export class QueueService {
     return {
       id: q.id,
       text: content[0] ?? "",
-      revision: digest(q),
+      revision,
       state,
       attachments: files,
       otherInputs: Math.max(
@@ -158,7 +255,7 @@ export class QueueService {
   }
   async list(id: string) {
     try {
-      const native = await this.native(id);
+      const { native, rpc, source } = await this.native(id);
       this.store.db
         .prepare(
           "DELETE FROM queue_transfers WHERE threadId=? AND state IN ('queued','steered') AND EXISTS (SELECT 1 FROM messages WHERE messages.threadId=queue_transfers.threadId AND messages.id=json_extract(queue_transfers.value, '$.clientUserMessageId'))",
@@ -170,44 +267,76 @@ export class QueueService {
             "UPDATE queue_transfers SET id=?,value=?,state='queued' WHERE threadId=? AND id=? AND state='enqueue_unknown'",
           )
           .run(q.id, JSON.stringify(q), id, q.clientUserMessageId);
-      const held = this.store.db
-        .prepare("SELECT value,state FROM queue_transfers WHERE threadId=?")
-        .all(id);
+      const entries = this.entries(id, native);
       return {
         available: true,
+        orderRevision: this.orderRevision(source, rpc, entries),
         items: [
-          ...native
-            .filter(
-              (q) => !held.some((v) => (JSON.parse(String(v.value)) as Submission).id === q.id),
-            )
-            .map((q) => this.public(id, q)),
+          ...entries.queued.map(({ submission, state, revision }) =>
+            this.public(id, submission, state, revision),
+          ),
           // Queue consumption and the matching user event are independent.
           // Keep the acknowledgement visible throughout that gap, including Steer.
-          ...held.map((v) => {
-            const saved = JSON.parse(String(v.value)) as Submission;
-            const current = native.find((q) => q.id === saved.id);
-            return this.public(
-              id,
-              current ?? saved,
-              v.state === "queued" && !current ? "accepted" : String(v.state),
-            );
-          }),
+          ...Array.from(entries.held.values(), ({ submission, state }) =>
+            this.public(id, submission, state === "queued" ? "accepted" : state),
+          ),
         ],
         canSteer: await this.sessions.owns(id),
       };
     } catch (error) {
+      if (error instanceof HubError && error.code === "THREAD_ARCHIVED")
+        return { available: false, items: [], canSteer: false };
       if (error instanceof HubError && error.code === "CODEX_METHOD_UNSUPPORTED")
         return { available: false, items: [], canSteer: false, message: error.message };
       throw error;
+    }
+  }
+  async reorder(id: string, orderRevision: string, queuedSubmissionIds: string[]) {
+    let submitted = false;
+    try {
+      return await this.locked(id, async () => {
+        const { thread, source, rpc, native } = await this.native(id);
+        if (this.reorderUnavailable.has(rpc)) throw reorderUnsupported();
+        const ids = new Set(queuedSubmissionIds);
+        if (
+          !orderRevision ||
+          ids.size !== queuedSubmissionIds.length ||
+          ids.size !== native.length ||
+          native.some((q) => !ids.has(q.id)) ||
+          this.orderRevision(source, rpc, this.entries(id, native)) !== orderRevision
+        )
+          throw orderChanged();
+        if (native.every((q, index) => q.id === queuedSubmissionIds[index])) return { ok: true };
+        // Native validates membership atomically but has no expected-order field.
+        // Keep the final check and submit together on the same connection.
+        this.sessions.authorizeExecution();
+        this.sessions.assertWritable(thread.projectId);
+        submitted = true;
+        try {
+          await rpc.request("thread/queue/reorder", {
+            threadId: thread.codexThreadId,
+            queuedSubmissionIds,
+          });
+        } catch (error) {
+          if (error instanceof HubError && error.code === "CODEX_METHOD_UNSUPPORTED") {
+            this.reorderUnavailable.add(rpc);
+            submitted = false;
+            throw reorderUnsupported();
+          }
+          throw error;
+        }
+        this.changed(id, { action: "reorder" });
+        return { ok: true };
+      });
+    } catch (error) {
+      throw submitted ? error : new NotSubmittedError(error);
     }
   }
   async add(id: string, text: string, attachmentIds: string[], clientId: string) {
     return this.locked(id, () => this.addLocked(id, text, attachmentIds, clientId));
   }
   private async addLocked(id: string, text: string, attachmentIds: string[], clientId: string) {
-    const t = this.sessions.thread(id),
-      rpc = await this.sessions.queueClient(id);
-    const queue = await this.native(id);
+    const { thread: t, rpc, native: queue } = await this.native(id);
     const existing = queue.find((q) => q.clientUserMessageId === clientId);
     if (existing) return this.public(id, existing);
     if (queue.length >= 50) throw new HubError(409, "QUEUE_LIMIT", "В очереди уже 50 сообщений");
@@ -216,6 +345,7 @@ export class QueueService {
     const model = (await this.sessions.capabilities(t.projectId)).models.find(
       (m) => m.id === settings.model,
     );
+    const mentions = await this.sessions.mentions(id, text, rpc);
     const prepared = await this.sessions.attachments.prepare(
       { ...this.sessions.config, projects: this.sessions.catalog.projects() },
       id,
@@ -226,7 +356,7 @@ export class QueueService {
     const pending: Submission = {
       id: clientId,
       clientUserMessageId: clientId,
-      input: [{ type: "text", text }, ...prepared.input],
+      input: [{ type: "text", text }, ...mentions, ...prepared.input],
     };
     try {
       await this.sessions.syncQueueInstructions(id);
@@ -334,7 +464,8 @@ export class QueueService {
       throw new HubError(409, "MESSAGE_ACCEPTED", "Codex уже принял сообщение.");
     if (held && ["pending", "enqueue_pending"].includes(held.state))
       throw new HubError(409, "QUEUE_BUSY", "Steer ещё передаётся");
-    const q = held?.submission ?? (await this.native(id)).find((v) => v.id === qid);
+    const q =
+      held?.submission ?? (await this.readNative(rpc, t.codexThreadId)).find((v) => v.id === qid);
     if (!q)
       throw new HubError(
         409,
@@ -352,6 +483,32 @@ export class QueueService {
       const first = input.findIndex((v) => v.type === "text");
       if (first < 0) input.unshift({ type: "text", text });
       else input[first] = { ...input[first], text };
+      // Replace the bindings for explicit composer markers only. Never drop
+      // an unrelated native attachment when editing an older queued message.
+      const previous = String(q.input[first]?.text ?? "");
+      if (
+        typeof text === "string" &&
+        (text.trimStart().startsWith("$") ||
+          text.trimStart().startsWith("[$") ||
+          text.trimStart().startsWith("[@") ||
+          previous.trimStart().startsWith("$") ||
+          previous.trimStart().startsWith("[$") ||
+          previous.trimStart().startsWith("[@"))
+      ) {
+        const mentions = await this.sessions.mentions(id, text, rpc);
+        for (let i = input.length - 1; i >= 0; i--) {
+          const v = input[i]!;
+          if (
+            (v.type === "skill" && previous.includes("$" + v.name)) ||
+            (v.type === "mention" &&
+              typeof v.path === "string" &&
+              v.path.startsWith("app://") &&
+              previous.includes("](" + v.path + ")"))
+          )
+            input.splice(i, 1);
+        }
+        input.splice(1, 0, ...mentions);
+      }
       if (held)
         this.store.db
           .prepare("UPDATE queue_transfers SET value=? WHERE threadId=? AND id=?")
@@ -508,6 +665,20 @@ export function registerQueue(app: FastifyInstance, sessions: Sessions, store: S
         .parse(req.body);
     return store.once("queue:" + id, body.clientId, body, () =>
       service.add(id, body.text, body.attachments, body.clientId),
+    );
+  });
+  app.post("/api/threads/:id/queue/reorder", async (req) => {
+    const { id } = params(req.params);
+    const body = z
+      .object({
+        orderRevision: z.string().regex(/^[a-f0-9]{64}$/),
+        queuedSubmissionIds: z.array(z.string().min(1).max(100)).min(2).max(100),
+      })
+      .strict()
+      .parse(req.body);
+    const key = z.string().uuid().parse(req.headers["idempotency-key"]);
+    return store.once(`queue-reorder:${id}`, key, body, () =>
+      service.reorder(id, body.orderRevision, body.queuedSubmissionIds),
     );
   });
   app.post("/api/threads/:id/queue/:qid", async (req) => {

@@ -9,14 +9,23 @@ import {
   spawnCodex,
   verifyProjectRoot,
 } from "@codex-web/machines";
+import type { StatisticsKind } from "@codex-web/shared";
 import {
   type Capabilities,
   type Elicitation,
+  type ForkSource,
   type HubConfig,
   HubError,
   type HubEvent,
+  type InventoryGroup,
   type MachineConfig,
+  type ManagementRequest,
+  type ManagementTab,
+  managementTarget,
   NotSubmittedError,
+  type ThreadActionRequest,
+  type ThreadActionResult,
+  type ThreadActions,
   type TurnSettings,
   turnSettingsSchema,
 } from "@codex-web/shared";
@@ -32,12 +41,28 @@ import {
   type RuntimeBinding,
 } from "./codex-runtime.js";
 import { observeScheduleReceipt } from "./codex-schedules.js";
+import { chatUsage, codexStatistics } from "./codex-statistics.js";
+import { watchDirectory } from "./directory-watch.js";
 import { elicitationResponse, parseElicitation } from "./elicitation.js";
 import { ExternalActivity } from "./externalActivity.js";
 import type { EntityAction, EntityKind } from "./library.js";
-import { readNativeInventory } from "./native-inventory.js";
+import {
+  inventoryToolName,
+  nativeMentions,
+  previewCatalog,
+  readNativeInventory,
+} from "./native-inventory.js";
 import { NativeWorkStore } from "./native-work.js";
 import type { Store, ThreadRecord } from "./store.js";
+import {
+  assertAction,
+  nativeGoal,
+  readActions,
+  submitAction,
+  verifyForkSource,
+  verifyNativeThread,
+} from "./thread-actions.js";
+import { managementSnapshot, manageThread } from "./thread-management.js";
 import { normalizeLimits } from "./usage.js";
 import { workspaceTool } from "./workspaceTools.js";
 
@@ -948,7 +973,7 @@ export class Sessions extends EventEmitter {
       );
       return this.store.thread(id);
     }
-    await this.externalActivity.refresh();
+    await this.externalActivity.refresh(this.project(t.projectId).machineId);
     const current = this.store.thread(id);
     // Summary avoids multi-megabyte history frames during a connection check.
     const response = await r.rpc.request("thread/turns/list", {
@@ -1216,13 +1241,318 @@ export class Sessions extends EventEmitter {
       throw new HubError(503, "LIMITS_UNAVAILABLE", "Лимиты сейчас недоступны.");
     }
   }
-  async inventory(projectId: string, refresh = false, threadId?: string) {
-    const thread = threadId ? this.thread(threadId) : undefined;
-    if (thread && thread.projectId !== projectId)
-      throw new HubError(404, "THREAD_NOT_FOUND", "Диалог не найден в этом проекте.");
-    const project = this.project(projectId),
-      r = await this.runtime(projectId);
+  private actionThread(id: string, projectId: string) {
+    const t = this.thread(id);
+    const p = this.project(projectId);
+    if (
+      t.projectId !== projectId ||
+      t.diagnostic ||
+      t.archived ||
+      t.historyMode === "saved" ||
+      this.catalog.isServerArchived(p) ||
+      this.catalog.library.get("project", projectId)?.archived ||
+      this.catalog.library.get("thread", t.codexThreadId)?.deleted ||
+      this.catalog.library.get("thread", t.codexThreadId)?.archived
+    )
+      throw new HubError(
+        409,
+        "THREAD_ACTION_UNAVAILABLE",
+        "Выбери обычный неархивный чат этого проекта.",
+      );
+    return t;
+  }
+  private readonly managingMachines = new Set<string>();
+  private liveLevels(runtime: Runtime, t: ThreadRecord) {
+    if (!runtime.active.has(t.id) || this.pending(t.id).length) return;
+    return async (model: string) => {
+      const caps = await this.capabilities(t.projectId);
+      const matches = caps.models.filter((m) => m.id === model);
+      return matches.length === 1 ? (matches[0]?.efforts ?? []) : [];
+    };
+  }
+  async management(id: string, projectId: string, tab: ManagementTab, topic?: string) {
+    const t = this.actionThread(id, projectId);
+    await this.verifyThreadRoot(t);
+    const runtime = await this.runtime(projectId);
+    runtime.touched = Date.now();
+    const { view } = await managementSnapshot(
+      {
+        catalog: this.catalog,
+        t,
+        rpc: runtime.rpc,
+        owned: runtime.loaded.has(id),
+        liveLevels: this.liveLevels(runtime, t),
+        busy: runtime.active.has(id) || !!this.pending(id).length,
+      },
+      tab,
+      topic,
+    );
+    this.authorizeExecution();
+    const current = this.actionThread(id, projectId);
+    if (
+      current.codexThreadId !== t.codexThreadId ||
+      current.workingDirectory !== t.workingDirectory ||
+      (tab === "turn" && current.activeTurnId !== t.activeTurnId)
+    )
+      throw new HubError(409, "THREAD_CONTEXT_CHANGED", "Изменился источник диалога.");
+    return view;
+  }
+  async manage(id: string, request: ManagementRequest) {
+    const { projectId, action } = request;
+    let submitted = false;
+    try {
+      const original = this.actionThread(id, projectId);
+      const machineId = this.project(projectId).machineId;
+      if (this.managingMachines.has(machineId))
+        throw new HubError(
+          409,
+          "MANAGEMENT_BUSY",
+          "Уже меняются настройки Codex на этом устройстве.",
+        );
+      this.managingMachines.add(machineId);
+      try {
+        return await this.withThreadWrite(id, () =>
+          this.locked(projectId, async () => {
+            if (!(await this.owns(id))) await this.externalActivity.refresh(machineId);
+            const t = this.actionThread(id, projectId);
+            await this.verifyThreadRoot(t);
+            const runtime = await this.runtime(projectId);
+            const owned = runtime.loaded.has(id);
+            const snapshot = await managementSnapshot(
+              {
+                catalog: this.catalog,
+                t,
+                rpc: runtime.rpc,
+                owned,
+                liveLevels: this.liveLevels(runtime, t),
+                busy: runtime.active.has(id) || !!this.pending(id).length,
+              },
+              managementTarget(action),
+            );
+            runtime.touched = Date.now();
+            const result = await manageThread(runtime.rpc, t, snapshot, request, () => {
+              this.authorizeExecution();
+              this.assertWritable(projectId);
+              const latest = this.actionThread(id, projectId);
+              if (
+                original.codexThreadId !== t.codexThreadId ||
+                latest.codexThreadId !== t.codexThreadId ||
+                latest.workingDirectory !== t.workingDirectory ||
+                latest.activitySource !== t.activitySource ||
+                latest.status !== t.status ||
+                latest.activeTurnId !== t.activeTurnId ||
+                this.project(projectId).machineId !== machineId ||
+                this.pending(id).length ||
+                runtime.loaded.has(id) !== owned ||
+                (action.kind === "turnEffort"
+                  ? !runtime.active.has(id) ||
+                    !owned ||
+                    latest.settings?.model !== t.settings?.model ||
+                    runtime.rpc.closed
+                  : action.kind !== "terminate" && runtime.active.has(id))
+              )
+                throw new HubError(
+                  409,
+                  "THREAD_CONTEXT_CHANGED",
+                  "Изменилось состояние чата. Обнови раздел.",
+                );
+              submitted = true;
+            });
+            this.catalog.updateSection(t, machineId, result);
+            return result;
+          }),
+        );
+      } finally {
+        this.managingMachines.delete(machineId);
+      }
+    } catch (error) {
+      throw submitted ? error : new NotSubmittedError(error);
+    }
+  }
+  async actions(id: string, projectId: string): Promise<ThreadActions> {
+    const t = this.actionThread(id, projectId);
+    await this.verifyThreadRoot(t);
+    const r = await this.runtime(projectId);
     r.touched = Date.now();
+    const state = await readActions(
+      this.catalog,
+      t,
+      r.rpc,
+      r.loaded.has(id),
+      r.active.has(id) || !!this.pending(id).length,
+    );
+    this.authorizeExecution();
+    return state;
+  }
+  async actOnThread(id: string, request: ThreadActionRequest): Promise<ThreadActionResult> {
+    const { projectId, action } = request;
+    let submitted = false;
+    try {
+      const initial = this.actionThread(id, projectId);
+      return await this.withThreadWrite(id, () =>
+        this.locked(projectId, async () => {
+          const machineId = this.project(projectId).machineId;
+          if (!(await this.owns(id))) await this.externalActivity.refresh(machineId);
+          const t = this.actionThread(id, projectId);
+          await this.verifyThreadRoot(t);
+          const r = await this.runtime(projectId);
+          const owned = r.loaded.has(id);
+          const snapshot = await readActions(
+            this.catalog,
+            t,
+            r.rpc,
+            owned,
+            r.active.has(id) || !!this.pending(id).length,
+          );
+          assertAction(request, snapshot);
+          const check = () => {
+            this.authorizeExecution();
+            this.assertWritable(projectId);
+            const now = this.actionThread(id, projectId);
+            if (
+              initial.codexThreadId !== t.codexThreadId ||
+              now.codexThreadId !== t.codexThreadId ||
+              now.workingDirectory !== t.workingDirectory ||
+              now.status !== t.status ||
+              now.activeTurnId !== t.activeTurnId ||
+              now.activitySource !== t.activitySource ||
+              now.settings?.access !== t.settings?.access ||
+              this.project(projectId).machineId !== machineId ||
+              (action.kind !== "pauseGoal" && (r.active.has(id) || this.pending(id).length))
+            )
+              throw new HubError(
+                409,
+                "THREAD_CONTEXT_CHANGED",
+                "Чат изменился. Проверь его состояние.",
+              );
+          };
+          check();
+          // A paused goal can be edited, cleared or paused on disk. Acquiring a writer
+          // could restart an active goal. Only an explicit launch needs a live thread.
+          const starts =
+            action.kind === "compact" || action.kind === "review" || action.kind === "startGoal";
+          if (starts && !owned) {
+            await requireAccess(r.rpc, snapshot.cwd, t.settings?.access);
+            check();
+            const result = await r.rpc.request("thread/resume", {
+              threadId: t.codexThreadId,
+              cwd: snapshot.cwd,
+              excludeTurns: true,
+              ...threadAccess(t.settings?.access),
+            });
+            const { status } = verifyNativeThread(this.catalog, t, result.thread);
+            if (status !== "idle")
+              throw new HubError(409, "THREAD_IN_USE", "В этом чате уже идёт работа.");
+            r.loaded.add(id);
+            const current = await readActions(this.catalog, t, r.rpc, true, r.active.has(id));
+            assertAction(request, current);
+          }
+          check();
+          r.touched = Date.now();
+          if (starts) {
+            this.catalog.invalidate(id);
+            r.active.add(id);
+            this.store.db.prepare("UPDATE threads SET activitySource='hub' WHERE id=?").run(id);
+            this.store.setStatus(id, "starting");
+            this.emitEvent(id, "session.state", { status: "starting", action: action.kind });
+          }
+          const revert = () => {
+            if (!starts || this.store.thread(id).status !== "starting") return;
+            r.active.delete(id);
+            this.store.db
+              .prepare("UPDATE threads SET activitySource=? WHERE id=?")
+              .run(t.activitySource || "hub", id);
+            this.store.setStatus(id, t.status);
+            this.emitEvent(id, "session.state", { status: t.status });
+          };
+          submitted = true;
+          try {
+            const result = await submitAction(r.rpc, t.codexThreadId, request, snapshot);
+            if (result.turnId && this.store.thread(id).status === "starting") {
+              this.store.setStatus(id, "running", result.turnId);
+              this.emitEvent(id, "turn.started", { id: result.turnId }, result.turnId);
+            }
+            if (action.kind === "startGoal" && result.goal?.status !== "active") revert();
+            return result;
+          } catch (error) {
+            if (
+              error instanceof HubError &&
+              [
+                "CODEX_METHOD_UNSUPPORTED",
+                "THREAD_NOT_LOADED",
+                "THREAD_ARCHIVED",
+                "THREAD_IN_USE",
+                "CODEX_RPC_ERROR",
+              ].includes(error.code)
+            ) {
+              revert();
+            } else if (starts && this.store.thread(id).status === "starting") {
+              r.active.delete(id);
+              this.store.setStatus(id, "unknown");
+              this.emitEvent(id, "session.state", {
+                status: "unknown",
+                message: "Codex не подтвердил запуск. Проверь диалог перед повтором.",
+              });
+            }
+            throw error;
+          }
+        }),
+      );
+    } catch (error) {
+      throw submitted ? error : new NotSubmittedError(error);
+    }
+  }
+  async findProjectFiles(projectId: string, query: string, check: () => void) {
+    const runtime = await this.runtime(projectId);
+    check();
+    runtime.touched = Date.now();
+    const root = this.project(projectId).workingDirectory;
+    const result = await runtime.rpc.request("fuzzyFileSearch", { roots: [root], query });
+    check();
+    return result.files;
+  }
+  async observeDirectory(projectId: string, options: Parameters<typeof watchDirectory>[1]) {
+    options.signal.throwIfAborted();
+    options.check();
+    const r = await this.runtime(projectId);
+    r.touched = Date.now();
+    return watchDirectory(r.rpc, options);
+  }
+  private async inventorySource(projectId: string, threadId?: string) {
+    const thread = threadId ? this.thread(threadId) : undefined;
+    if (thread && (thread.projectId !== projectId || thread.historyMode === "saved"))
+      throw new HubError(404, "THREAD_NOT_FOUND", "Рабочий диалог не найден в этом проекте.");
+    const project = this.project(projectId);
+    if (this.catalog.isServerArchived(project))
+      throw new HubError(409, "PROJECT_ARCHIVED", "Проект находится в архиве.");
+    const cwd = thread?.workingDirectory || project.workingDirectory;
+    if (thread) await this.verifyThreadRoot(thread);
+    const r = await this.runtime(projectId);
+    r.touched = Date.now();
+    return { r, thread, cwd };
+  }
+  async catalogPreview(
+    projectId: string,
+    threadId: string | undefined,
+    lookup: import("@codex-web/shared").CatalogLookup,
+  ) {
+    const { r, thread, cwd } = await this.inventorySource(projectId, threadId);
+    const preview = await previewCatalog(
+      (method, params) => r.rpc.request(method, params),
+      cwd,
+      thread?.codexThreadId,
+      lookup,
+    );
+    this.authorizeExecution();
+    return preview;
+  }
+  async inventory(
+    projectId: string,
+    refresh = false,
+    threadId?: string,
+    observe?: (group: InventoryGroup) => void,
+  ) {
+    const { r, thread, cwd } = await this.inventorySource(projectId, threadId);
     if (refresh) {
       this.authorizeExecution();
       // Reload configured tools through the existing writer. Never restart or resume a thread.
@@ -1235,20 +1565,101 @@ export class Sessions extends EventEmitter {
     }
     const groups = await readNativeInventory(
       (method, params) => r.rpc.request(method, params),
-      project.workingDirectory,
+      cwd,
       thread?.codexThreadId,
+      (group) => {
+        this.authorizeExecution();
+        if (thread && group.kind === "mcp" && group.items.length) {
+          const recent = this.store.db
+            .prepare(
+              "SELECT payload,createdAt FROM (SELECT type,payload,createdAt FROM events WHERE threadId=? ORDER BY seq DESC LIMIT 5000) WHERE type='activity.tool' LIMIT 256",
+            )
+            .all(thread.id);
+          const servers = new Map(group.items.map((item) => [item.name, item]));
+          for (const row of recent) {
+            const call = record(JSON.parse(String(row.payload))),
+              item = servers.get(text(call.server, 200));
+            const name = inventoryToolName(call.tool);
+            if (!item || item.lastUse || !name) continue;
+            item.lastUse = {
+              name,
+              at: String(row.createdAt),
+              success: call.status === "failed" ? false : call.status === "completed" ? true : null,
+            };
+          }
+        }
+        observe?.(group);
+      },
     );
+    this.authorizeExecution();
     const unsupportedTools = this.store.db
       .prepare(
         "SELECT json_extract(r.payload,'$.tool') AS name,count(*) AS n,max(r.createdAt) AS lastAt FROM results r JOIN threads t ON t.id=r.threadId WHERE t.projectId=? AND r.type='error' AND r.sourceKey LIKE 'client-tool:%' GROUP BY name ORDER BY n DESC LIMIT 40",
       )
       .all(projectId)
-      .flatMap((row) =>
-        typeof row.name === "string" && /^[a-zA-Z0-9_./-]{1,100}$/.test(row.name)
-          ? [{ name: row.name, count: Number(row.n), lastAt: String(row.lastAt) }]
-          : [],
-      );
+      .flatMap((row) => {
+        const name = inventoryToolName(row.name);
+        return name ? [{ name, count: Number(row.n), lastAt: String(row.lastAt) }] : [];
+      });
     return { groups, unsupportedTools };
+  }
+  async mentions(id: string, prompt: string, rpc: CodexClient) {
+    const thread = this.thread(id);
+    return nativeMentions(
+      (method, params) => rpc.request(method, params),
+      thread.workingDirectory || this.project(thread.projectId).workingDirectory,
+      thread.codexThreadId,
+      prompt,
+    );
+  }
+  async threadUsage(projectId: string, threadId: string) {
+    const thread = this.actionThread(threadId, projectId);
+    const project = this.project(projectId);
+    const { machineId } = project;
+    const cwd = thread.workingDirectory || project.workingDirectory;
+    await this.verifyThreadRoot(thread);
+    const runtime = await this.runtime(projectId);
+    const connection = this.runtimes.get(machineId);
+    if (!connection || (await connection) !== runtime || !thread.codexThreadId)
+      throw new HubError(409, "MACHINE_CHANGED", "Подключение сменилось.");
+    runtime.touched = Date.now();
+    const data = await chatUsage(runtime.rpc, thread.codexThreadId);
+    this.authorizeExecution();
+    const current = this.actionThread(threadId, projectId);
+    const latest = this.project(projectId);
+    if (
+      current.codexThreadId !== thread.codexThreadId ||
+      (current.workingDirectory || latest.workingDirectory) !== cwd ||
+      latest.machineId !== machineId ||
+      this.runtimes.get(machineId) !== connection
+    )
+      throw new HubError(409, "THREAD_CHANGED", "Открыт другой чат. Обнови данные.");
+    return data;
+  }
+  async statistics(machineId: string, kind: StatisticsKind) {
+    const project = this.catalog
+      .projects()
+      .find((row) => row.machineId === machineId && row.enabled);
+    if (!project) throw new HubError(404, "MACHINE_NOT_FOUND", "Компьютер не найден.");
+    const runtime = await this.runtime(project.id);
+    const connected = this.runtimes.get(machineId);
+    if (!connected || (await connected) !== runtime)
+      throw new HubError(409, "MACHINE_CHANGED", "Подключение сменилось.");
+    runtime.touched = Date.now();
+    const data = await codexStatistics(runtime.rpc, machineId, kind);
+    this.authorizeExecution();
+    if (
+      !this.catalog
+        .projects()
+        .some((row) => row.enabled && row.id === project.id && row.machineId === machineId) ||
+      this.runtimes.get(machineId) !== connected
+    )
+      throw new HubError(
+        409,
+        "MACHINE_CHANGED",
+        "Сменилось подключение к компьютеру. Обнови данные.",
+      );
+    return data;
   }
   async usageConnection(machineId: string) {
     const project = this.catalog.projects().find((p) => p.machineId === machineId && p.enabled);
@@ -1418,7 +1829,7 @@ export class Sessions extends EventEmitter {
     const changingAccess =
       (this.store.threadSettings(id)?.access ?? "workspace") !== (value.access ?? "workspace");
     if (changingAccess && !(await this.owns(id))) {
-      await this.externalActivity.refresh();
+      await this.externalActivity.refresh(this.project(thread.projectId).machineId);
       const latest = this.thread(id);
       if (
         latest.activitySource === "external" &&
@@ -1526,74 +1937,129 @@ export class Sessions extends EventEmitter {
       return t;
     });
   }
-  async fork(id: string, attachmentIds: string[] = []): Promise<ThreadRecord> {
-    this.assertWorkThread(id);
-    const original = this.thread(id);
-    await this.verifyThreadRoot(original);
-    this.attachments.validateCopy(id, attachmentIds);
-    return this.locked(original.projectId, async () => {
-      const r = await this.runtime(original.projectId);
-      const page = await r.rpc.request("thread/turns/list", {
-        threadId: original.codexThreadId,
-        limit: 2,
-        itemsView: "summary",
-        sortDirection: "desc",
-      });
-      const completed = (Array.isArray(page.data) ? page.data.map(record) : []).find((turn) =>
-        ["completed", "interrupted", "failed"].includes(text(turn.status)),
+  async fork(id: string, attachmentIds: string[] = [], from?: ForkSource): Promise<ThreadRecord> {
+    let submitted = false;
+    try {
+      this.assertWorkThread(id);
+      const initial = this.thread(id);
+      return await this.withThreadWrite(id, () =>
+        this.locked(initial.projectId, async () => {
+          const original = this.actionThread(id, from?.projectId ?? initial.projectId);
+          const machineId = this.project(original.projectId).machineId;
+          await this.verifyThreadRoot(original);
+          this.attachments.validateCopy(id, attachmentIds);
+          const r = await this.runtime(original.projectId);
+          let lastTurnId: unknown;
+          if (from) {
+            await verifyForkSource(this.catalog, original, r.rpc, from);
+            lastTurnId = from.turnId;
+          } else {
+            const page = await r.rpc.request("thread/turns/list", {
+              threadId: original.codexThreadId,
+              limit: 2,
+              itemsView: "summary",
+              sortDirection: "desc",
+            });
+            const completed = (Array.isArray(page.data) ? page.data.map(record) : []).find((turn) =>
+              ["completed", "interrupted", "failed"].includes(text(turn.status)),
+            );
+            if (!completed?.id)
+              throw new HubError(
+                409,
+                "NO_COMPLETED_HISTORY",
+                "Сначала дождись завершения первого ответа в исходном диалоге.",
+              );
+            lastTurnId = completed.id;
+          }
+          this.authorizeExecution();
+          this.assertWritable(original.projectId);
+          const latest = this.actionThread(id, original.projectId);
+          if (
+            this.project(original.projectId).machineId !== machineId ||
+            latest.codexThreadId !== original.codexThreadId ||
+            initial.codexThreadId !== original.codexThreadId ||
+            latest.workingDirectory !== original.workingDirectory ||
+            (from && latest.activeTurnId === from.turnId)
+          )
+            throw new HubError(
+              409,
+              "THREAD_CONTEXT_CHANGED",
+              "Чат изменился. Проверь выбранный ответ.",
+            );
+          submitted = true;
+          const response = await r.rpc.request("thread/fork", {
+            threadId: original.codexThreadId,
+            lastTurnId,
+            excludeTurns: true,
+            deferGoalContinuation: true,
+            cwd: original.workingDirectory || this.project(original.projectId).workingDirectory,
+            approvalPolicy: "on-request",
+            sandbox: "workspace-write",
+          });
+          const raw = record(response.thread),
+            codexId = text(raw.id);
+          if (
+            !codexId ||
+            codexId === original.codexThreadId ||
+            this.store.threadByCodex(codexId) ||
+            (from &&
+              (raw.forkedFromId !== original.codexThreadId ||
+                raw.parentThreadId ||
+                raw.ephemeral ||
+                !text(raw.cwd) ||
+                this.catalog.pathKey(this.catalog.machine(machineId), text(raw.cwd)) !==
+                  this.catalog.pathKey(
+                    this.catalog.machine(machineId),
+                    original.workingDirectory || this.project(original.projectId).workingDirectory,
+                  )))
+          )
+            throw new HubError(
+              502,
+              "INVALID_THREAD_RESPONSE",
+              "Codex не подтвердил создание копии",
+            );
+          const created = this.store.createThread(
+            original.projectId,
+            codexId,
+            original.title.slice(0, 100) + (from ? " · ветка" : " · копия"),
+          );
+          this.store.db
+            .prepare(
+              "UPDATE threads SET workingDirectory=?,historyMode=?,sourceUpdatedAt=? WHERE id=?",
+            )
+            .run(
+              original.workingDirectory || this.project(original.projectId).workingDirectory,
+              text(raw.historyMode) || original.historyMode || "paginated",
+              Number(raw.updatedAt) || Date.now() / 1000,
+              created.id,
+            );
+          try {
+            await this.attachments.copyPending(id, created.id, attachmentIds);
+          } catch (error) {
+            await r.rpc.request("thread/archive", { threadId: codexId }).catch(() => {});
+            this.store.db.prepare("DELETE FROM threads WHERE id=?").run(created.id);
+            throw error;
+          }
+          if (original.settings)
+            this.store.setThreadSettings(created.id, { ...original.settings, access: "workspace" });
+          if (raw.forkedFromId === original.codexThreadId)
+            this.catalog.setForkOrigin(created, machineId, raw.forkedFromId);
+          r.loaded.add(created.id);
+          r.touched = Date.now();
+          await r.rpc
+            .request("thread/name/set", { threadId: codexId, name: created.title })
+            .catch(() => {});
+          this.emitEvent(created.id, "thread.created", {
+            title: created.title,
+            copiedFrom: original.id,
+            ...(from ? { from } : {}),
+          });
+          return this.store.thread(created.id);
+        }),
       );
-      if (!completed?.id)
-        throw new HubError(
-          409,
-          "NO_COMPLETED_HISTORY",
-          "Сначала дождись завершения первого ответа в исходном диалоге.",
-        );
-      const response = await r.rpc.request("thread/fork", {
-        threadId: original.codexThreadId,
-        lastTurnId: completed.id,
-        excludeTurns: true,
-        deferGoalContinuation: true,
-        cwd: original.workingDirectory || this.project(original.projectId).workingDirectory,
-        approvalPolicy: "on-request",
-        sandbox: "workspace-write",
-      });
-      const raw = record(response.thread),
-        codexId = text(raw.id);
-      if (!codexId || codexId === original.codexThreadId)
-        throw new HubError(502, "INVALID_THREAD_RESPONSE", "Codex не подтвердил создание копии");
-      const created = this.store.createThread(
-        original.projectId,
-        codexId,
-        original.title.slice(0, 100) + " · копия",
-      );
-      this.store.db
-        .prepare("UPDATE threads SET workingDirectory=?,historyMode=?,sourceUpdatedAt=? WHERE id=?")
-        .run(
-          original.workingDirectory || this.project(original.projectId).workingDirectory,
-          text(raw.historyMode) || original.historyMode || "paginated",
-          Number(raw.updatedAt) || Date.now() / 1000,
-          created.id,
-        );
-      try {
-        await this.attachments.copyPending(id, created.id, attachmentIds);
-      } catch (error) {
-        await r.rpc.request("thread/archive", { threadId: codexId }).catch(() => {});
-        this.store.db.prepare("DELETE FROM threads WHERE id=?").run(created.id);
-        throw error;
-      }
-      if (original.settings)
-        this.store.setThreadSettings(created.id, { ...original.settings, access: "workspace" });
-      r.loaded.add(created.id);
-      r.touched = Date.now();
-      await r.rpc
-        .request("thread/name/set", { threadId: codexId, name: created.title })
-        .catch(() => {});
-      this.emitEvent(created.id, "thread.created", {
-        title: created.title,
-        copiedFrom: original.id,
-      });
-      return this.store.thread(created.id);
-    });
+    } catch (error) {
+      throw submitted ? error : new NotSubmittedError(error);
+    }
   }
   async resume(id: string, diagnostic = false): Promise<ThreadRecord> {
     if (!diagnostic) return this.inspect(id);
@@ -1759,7 +2225,8 @@ export class Sessions extends EventEmitter {
       let t = this.thread(id);
       await this.verifyThreadRoot(t);
       this.assertWritable(t.projectId);
-      if (!(await this.owns(id))) await this.externalActivity.refresh();
+      if (!(await this.owns(id)))
+        await this.externalActivity.refresh(this.project(t.projectId).machineId);
       t = this.thread(id);
       if (t.activitySource === "external" && ["running", "waiting_approval"].includes(t.status))
         throw new HubError(
@@ -1825,6 +2292,7 @@ export class Sessions extends EventEmitter {
           r.loaded.add(id);
         }
         await internal?.beforeSubmit?.(r.rpc);
+        const mentions = diagnostic ? [] : await this.mentions(id, prompt, r.rpc);
         const prepared = await this.attachments.prepare(
           { ...this.config, projects: this.catalog.projects() },
           id,
@@ -1877,7 +2345,11 @@ export class Sessions extends EventEmitter {
         try {
           const response = await r.rpc.request("turn/start", {
             threadId: t.codexThreadId,
-            input: [...(prompt ? [{ type: "text", text: prompt }] : []), ...prepared.input],
+            input: [
+              ...(prompt ? [{ type: "text", text: prompt }] : []),
+              ...mentions,
+              ...prepared.input,
+            ],
             clientUserMessageId: messageId,
             ...(!readOnly ? { additionalContext: clientToolContext } : {}),
             ...(internal?.outputSchema ? { outputSchema: internal.outputSchema } : {}),
@@ -2201,7 +2673,33 @@ export class Sessions extends EventEmitter {
       if (project ? project.machineId !== r.machineId : !r.loaded.has(t.id)) return;
     }
     r.touched = Date.now();
+    if (this.nativeWork.observe(t, method, p)) return;
     const turnId = text(p.turnId) || t.activeTurnId;
+    if (method === "thread/goal/updated" || method === "thread/goal/cleared") {
+      let goal = null;
+      if (method === "thread/goal/updated") {
+        try {
+          goal = nativeGoal(p.goal, t.codexThreadId);
+        } catch {
+          return;
+        }
+      }
+      this.emitEvent(t.id, "thread.goal", { goal }, turnId);
+      return;
+    }
+    if (
+      (method === "item/started" || method === "item/completed") &&
+      record(p.item).type === "contextCompaction"
+    ) {
+      this.emitEvent(t.id, "thread.compaction", { completed: method === "item/completed" }, turnId);
+      return;
+    }
+    if (method === "item/completed" && record(p.item).type === "exitedReviewMode") {
+      // The native client also emits an agentMessage containing the same text.
+      // Preserve the review receipt without printing a duplicate chat answer.
+      this.emitEvent(t.id, "thread.review", { itemId: text(record(p.item).id, 200) }, turnId);
+      return;
+    }
     if (["turn/plan/updated", "thread/tokenUsage/updated", "turn/diff/updated"].includes(method)) {
       if (turnId)
         this.nativeWork.update(
@@ -2484,7 +2982,14 @@ export class Sessions extends EventEmitter {
         this.emitEvent(
           t.id,
           "activity.tool",
-          { id, tool: text(item.tool, 200), status: text(item.status) },
+          {
+            id,
+            itemId: id,
+            server: text(item.server, 200),
+            tool: text(item.tool, 200),
+            status:
+              item.error || record(item.result).isError === true ? "failed" : text(item.status, 40),
+          },
           turnId,
         );
       }

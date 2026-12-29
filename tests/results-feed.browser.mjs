@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:http";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium, expect, webkit } from "@playwright/test";
@@ -39,9 +40,12 @@ try {
           .map((n) => readFile(join(dir, n), "utf8")),
       )
     ).join("\n");
+  // The optional design archive isn't part of a sparse checkout. Keep a real
+  // wide PNG for the decoded-width check and a distinct square gallery item.
+  const sharp = createRequire(new URL("../apps/hub/package.json", import.meta.url))("sharp");
   const pictures = [
-    await readFile("polish/05-files/preview-toolbar/crt-green-1366.png"),
-    await readFile("polish/05-files/preview-toolbar/organizer-1366.png"),
+    await sharp("tests/fixtures/gui-preview.png").resize(1366).png().toBuffer(),
+    await readFile("apps/web/public/icon-512.png"),
   ];
   const common = { threadId: "chat", turnId: "turn", createdAt: "2026-10-03T12:00:00Z" };
   const make = (id, type, title, payload) => ({ ...common, id, type, title, payload });
@@ -85,12 +89,26 @@ try {
     preview: "demos",
     reasoning: "reasoning",
   };
+  const searchHits = items.slice(0, 3).map(({ payload, ...hit }) => hit);
   server = createServer((req, res) => {
     const url = new URL(req.url, "http://localhost");
     const json = (value) => {
       res.setHeader("Content-Type", "application/json");
       res.end(JSON.stringify(value));
     };
+    if (url.pathname.endsWith("/results/search")) {
+      // A sparse scan may have a cursor even when its first page has no matches.
+      const term = url.searchParams.get("q");
+      if (term === "Органайзер" && !url.searchParams.has("cursor"))
+        return json({ items: [], scanned: 500, nextCursor: "older" });
+      const type = url.searchParams.get("category");
+      const hits = searchHits.filter(
+        (hit) => (type === "all" || type === category[hit.type]) && hit.title.includes(term),
+      );
+      return json({ items: hits, scanned: hits.length, nextCursor: null });
+    }
+    const item = items.find((entry) => url.pathname.endsWith(`/results/${entry.id}`));
+    if (item) return json(item);
     if (url.pathname.endsWith("/results"))
       return json({
         items: items
@@ -201,7 +219,20 @@ try {
         sessionStorage.setItem("codex-workspace-identity", "11111111-1111-4111-8111-111111111111"),
       );
       const failures = [];
-      page.on("pageerror", (e) => (failures.push(e.message), console.error(e.message)));
+      page.on("pageerror", (e) => {
+        failures.push(e.message);
+        console.error(e.message);
+      });
+      const checkMenu = async (id) => {
+        const entry = page.locator(`[data-result="${id}"]`);
+        const title = await entry.locator(".result-title-open").boundingBox();
+        const button = await entry.locator(".result-more").boundingBox();
+        assert(button.width >= 44 && button.height >= 44);
+        assert(
+          button.x >= title.x + title.width && Math.abs(button.y - title.y) < 3,
+          `${id} menu stays beside the title`,
+        );
+      };
       for (const theme of ["crt-green", "hitech-2000s", "organizer", "classic-dark"]) {
         for (const width of [390, 1024]) {
           await page.setViewportSize({ width, height: 1000 });
@@ -214,6 +245,7 @@ try {
           await expect(page.locator('[data-result="file"] .result-source-path')).toHaveText(
             items[0].payload.sourcePath,
           );
+          await checkMenu("file");
           assert(
             await page
               .locator('[data-result="file"]')
@@ -261,6 +293,14 @@ try {
           }
           await page.getByRole("button", { name: "Изображения", exact: true }).click();
           await expect(page.locator(".result-picture img").first()).toBeVisible();
+          await expect(page.locator(".result-picture img").first()).toHaveJSProperty(
+            "naturalWidth",
+            1366,
+          );
+          await expect(page.locator(".result-picture img").last()).toHaveJSProperty(
+            "naturalWidth",
+            512,
+          );
           await expect(page.locator('[data-result="image"] .result-source-path')).toHaveText(
             items[1].payload.sourcePath,
           );
@@ -268,8 +308,19 @@ try {
           const pic = await page.locator(".result-picture").first().boundingBox(),
             dots = await page.locator(".result-picture .result-more").first().boundingBox();
           assert(
-            dots.y >= pic.y && dots.y < pic.y + 12 && dots.x + dots.width <= pic.x + pic.width,
+            dots.y >= pic.y &&
+              dots.y < pic.y + 12 &&
+              dots.x + dots.width <= pic.x + pic.width &&
+              dots.x + dots.width > pic.x + pic.width - 12 &&
+              dots.width >= 44 &&
+              dots.height >= 44,
           );
+          if (width === 390)
+            assert(pic.width >= width * 0.8, "Phone thumbnails use the reading width");
+          if (width === 1024) {
+            const second = await page.locator(".result-picture").last().boundingBox();
+            assert(second.x > pic.x && second.y === pic.y, "Roomy image grid");
+          }
           await page.screenshot({ path: `${evidence}/${name}-${theme}-${width}-images.png` });
           if (theme === "crt-green" && width === 390) {
             await page.getByRole("button", { name: "Открыть снимок", exact: true }).first().click();
@@ -286,6 +337,7 @@ try {
           await page.getByRole("button", { name: /^Ссылки/ }).click();
           const heading = page.locator('[data-result="link"] .result-entry-heading');
           await expect(heading).toBeVisible();
+          await checkMenu("link");
           await page.locator('[data-result="link"] summary').click();
           await page
             .getByRole("button", { name: "Действия: Обсуждение интерфейса", exact: true })
@@ -295,6 +347,14 @@ try {
           await expect(
             page.getByText("Описание и источник обсуждения", { exact: true }),
           ).toBeVisible();
+          await page
+            .getByRole("button", { name: "Действия: Другие категории", exact: true })
+            .click();
+          await page.getByRole("button", { name: /^HTML-демо/ }).click();
+          await expect(page.locator('[data-result="demo"]')).toBeVisible();
+          await checkMenu("demo");
+          await page.locator('[data-result="demo"] summary').click();
+          await expect(page.getByText("Интерактивное предложение", { exact: true })).toBeVisible();
           await page.getByRole("button", { name: "Рассуждения", exact: true }).click();
           await page.locator(".result-reasoning-details > summary").click();
           await expect(page.locator(".result-work-step")).toHaveCount(1);
@@ -327,7 +387,58 @@ try {
           );
         }
       }
-      await page.goto(origin + "?gpt");
+      await page.setViewportSize({ width: 320, height: 568 });
+      await page.goto(`${origin}?gpt`);
+      await page.evaluate(() => {
+        document.documentElement.dataset.theme = "crt-green";
+        document.documentElement.dataset.caseColor = "red";
+      });
+      await page.getByRole("button", { name: "Найти файл в результатах" }).click();
+      const search = page.getByRole("dialog", { name: "Поиск файлов в результатах" });
+      await search.getByLabel("Тип результатов").selectOption("images");
+      await search.getByRole("searchbox").fill("Органайзер");
+      await expect(search.getByText("Пока нет совпадений")).toBeVisible();
+      await expect(search.getByText("Ничего не найдено")).toHaveCount(0);
+      await search.getByRole("button", { name: "Показать ещё" }).click();
+      await expect(search.locator(".result-search-row")).toHaveCount(1);
+      await search.getByRole("button", { name: "Выбрать несколько найденных файлов" }).click();
+      const fileChoice = search.getByRole("checkbox", { name: "Выбрать Органайзер.png" });
+      let release;
+      const gate = new Promise((done) => {
+        release = done;
+      });
+      await page.route(
+        "**/results/image2",
+        async (route) => {
+          await gate;
+          await route.fulfill({ json: items[0] }); // Another result must never be selected.
+        },
+        { times: 1 },
+      );
+      try {
+        await fileChoice.check();
+        await expect(fileChoice).toBeDisabled();
+        await expect(fileChoice).toHaveAttribute("aria-busy", "true");
+        await expect(search.getByText("Выбрано: 1")).toHaveCount(0);
+      } finally {
+        release();
+      }
+      await expect(fileChoice).not.toBeChecked();
+      await expect(search.getByText("Получен другой результат. Обновите поиск.")).toBeVisible();
+      await fileChoice.check();
+      await expect(search.getByText("Выбрано: 1")).toBeVisible();
+      await page.screenshot({ path: `${evidence}/${name}-search-selection.png` });
+      await page.setViewportSize({ width: 844, height: 390 });
+      const close = search.getByRole("button", { name: "Закрыть поиск результатов" });
+      const select = search.getByRole("button", { name: "Выбрать несколько найденных файлов" });
+      await expect
+        .poll(async () => {
+          const [first, last] = await Promise.all([select.boundingBox(), close.boundingBox()]);
+          return Math.abs(first.y - last.y);
+        })
+        .toBeLessThan(2);
+      assert((await search.locator(".result-search-list").boundingBox()).height >= 66);
+      await close.click();
       await page.getByRole("button", { name: "Рассуждения", exact: true }).click();
       await page.locator(".result-reasoning-details > summary").click();
       await expect(page.getByText("Публичный шаг GPT", { exact: true })).toBeVisible();

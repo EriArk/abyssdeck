@@ -1,166 +1,4 @@
-.file-viewer-dialog {
-  box-sizing: border-box;
-  width: min(1180px, calc(100vw - 32px));
-  max-width: none;
-  height: min(820px, calc(var(--app-height, 100dvh) - 32px));
-  max-height: calc(var(--app-height, 100dvh) - 16px);
-  margin: auto;
-  top: calc(var(--app-top, 0px) + var(--app-height, 100dvh) / 2);
-  bottom: auto;
-  transform: translateY(-50%);
-  margin-block: 0;
-  padding: 8px;
-  overflow: hidden;
-  gap: 0;
-  background: var(--case-surface, var(--paper));
-  color: var(--case-ink, var(--ink));
-}
-.file-viewer-dialog[open] {
-  display: flex;
-  flex-direction: column;
-}
-.file-viewer-dialog:focus {
-  outline: none;
-}
-.file-viewer-dialog[data-expanded="true"] {
-  width: calc(100vw - 16px);
-  height: calc(var(--app-height, 100dvh) - 16px);
-}
-.file-viewer-heading {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 8px 12px;
-  flex: none;
-}
-.file-viewer-heading > div {
-  min-width: 0;
-}
-.file-viewer-heading strong {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.file-viewer-heading small {
-  display: block;
-  opacity: 0.72;
-  margin-top: 3px;
-}
-.file-viewer-heading .icon-button {
-  color: inherit;
-}
-.file-viewer-mark {
-  display: grid;
-  place-items: center;
-}
-.file-viewer-window-controls {
-  display: flex;
-  gap: 6px;
-}
-.file-viewer-window-controls button {
-  width: 44px;
-  height: 44px;
-  min-height: 44px;
-  padding: 0;
-}
-.file-viewer-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--surface);
-  color: var(--ink);
-}
-.file-viewer-navigation {
-  display: flex;
-  align-items: center;
-  flex: none;
-  gap: 8px;
-  padding: 0 4px 8px;
-  color: var(--ink);
-}
-.file-viewer-navigation > button {
-  margin-left: auto;
-  min-height: 44px;
-}
-.file-viewer-sequence {
-  display: grid;
-  grid-template-columns: 44px minmax(44px, auto) 44px;
-  align-items: center;
-  text-align: center;
-  gap: 4px;
-}
-.file-viewer-sequence button {
-  width: 44px;
-  height: 44px;
-  padding: 0;
-}
-.file-viewer-body[data-properties="true"] {
-  grid-template-columns: minmax(0, 1fr) var(--panel-width, 240px);
-}
-.file-viewer-content {
-  min-width: 0;
-  min-height: 0;
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
-  overscroll-behavior: contain;
-}
-.file-viewer-properties {
-  min-width: 0;
-  overflow: auto;
-  padding: 18px;
-  border-left: 1px solid var(--line);
-  background: var(--surface);
-}
-.file-viewer-properties dl {
-  margin: 20px 0 0;
-  font-size: 14px;
-}
-.file-viewer-properties dt {
-  opacity: 0.65;
-  margin-top: 16px;
-}
-.file-viewer-properties dd {
-  margin: 5px 0 0;
-  overflow-wrap: anywhere;
-}
-.file-viewer-footer {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 8px 4px;
-  flex: none;
-}
-.file-viewer-footer > span {
-  font-size: 13px;
-  opacity: 0.65;
-}
-.file-viewer-actions {
-  display: grid;
-  min-width: 0;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  gap: 8px;
-}
-.file-viewer-actions > * {
-  min-height: 44px;
-  min-width: 0;
-  white-space: normal;
-}
-.file-viewer-content > .file-preview {
-  max-height: none;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  overflow: auto;
-}
+/* Shared format surfaces. Viewer-only adjustments follow the base controls. */
 .file-viewer-content .file-html {
   height: 100%;
   min-height: 220px;
@@ -313,6 +151,14 @@
   stroke-width: 1px;
   pointer-events: none;
 }
+.file-view-tools select,
+.technical-status select {
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 6px 8px;
+}
 .technical-model .file-view-tools {
   display: grid;
   grid-template-columns: repeat(3, 44px) minmax(0, 1fr) auto;
@@ -413,67 +259,11 @@
   margin: auto;
 }
 @media (max-width: 600px) {
-  .file-viewer-dialog {
-    width: calc(100vw - 16px);
-    height: calc(var(--app-height, 100dvh) - 16px);
-    padding: 5px;
-  }
-  .file-viewer-heading {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 6px;
-    padding: 4px 4px 8px;
-  }
-  .file-viewer-mark {
-    display: none;
-  }
-  .file-viewer-heading strong {
-    font-size: 15px;
-  }
-  .file-viewer-heading small {
-    font-size: 11px;
-  }
-  .file-viewer-window-controls {
-    gap: 2px;
-  }
-  .file-viewer-body[data-properties="true"] {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(180px, 1fr) minmax(0, 170px);
-  }
-  .file-viewer-properties {
-    border-left: 0;
-    border-top: 1px solid var(--line);
-    padding: 10px 14px;
-  }
-  .file-viewer-properties dl {
-    display: grid;
-    grid-template-columns: 80px minmax(0, 1fr);
-    gap: 6px;
-    margin-top: 10px;
-  }
-  .file-viewer-properties dt,
-  .file-viewer-properties dd {
-    margin: 0;
-  }
-  .file-viewer-footer {
-    padding: 8px 4px 2px;
-  }
-  .file-viewer-footer > span {
-    display: none;
-  }
-  .file-viewer-footer {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .file-document {
     padding: 12px 16px;
   }
 }
 @media (max-height: 500px) {
-  .file-viewer-heading {
-    padding-bottom: 4px;
-  }
-  .file-viewer-footer {
-    padding-top: 4px;
-  }
   .file-view-tools {
     padding: 2px 6px;
   }
@@ -487,39 +277,6 @@
     min-height: 90px;
   }
 }
-.file-view-tools select,
-.technical-status select {
-  color: var(--ink);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  padding: 6px 8px;
-}
-.file-viewer-dialog {
-  background: var(--window-shell);
-  border-color: var(--window-edge);
-  box-shadow: var(--window-frame-shadow);
-}
-.file-viewer-heading,
-.file-viewer-footer {
-  color: var(--window-ink);
-}
-.file-viewer-body {
-  background: var(--window-screen);
-  box-shadow: var(--window-screen-shadow);
-}
-.file-viewer-dialog .file-view-tools :is(button, summary),
-.file-viewer-actions > :is(button, a) {
-  background: var(--window-key);
-  color: var(--window-key-ink);
-  box-shadow: var(--window-key-shadow);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-}
-.file-viewer-dialog .file-view-tools button[aria-pressed="true"] {
-  background: var(--window-pressed);
-  box-shadow: var(--window-pressed-shadow);
-}
 .shared-file-actions {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -531,52 +288,330 @@
   min-height: 44px;
 }
 
-/* One chassis: file commands sit above the screen; content controllers stay mounted. */
+/* Default geometry only. The workspace owns moving, resizing and the saved wide bounds. */
+dialog.file-viewer-dialog {
+  --viewer-inset: 16px;
+  --viewer-trim: 8px;
+  --viewer-target: var(--scale-target, 44px);
+  --viewer-curve: var(--control-curve, var(--radius));
+  --viewer-height: min(820px, calc(var(--app-height, 100dvh) - 2 * var(--viewer-inset)));
+  container: file-viewer / size;
+  box-sizing: border-box;
+  width: min(1180px, calc(100vw - 2 * var(--viewer-inset)));
+  max-width: none;
+  height: var(--viewer-height);
+  max-height: none;
+  margin: 0 auto;
+  /* The keyboard sets top directly. Center without leaving a translate on that viewport. */
+  top: calc(var(--app-top, 0px) + (var(--app-height, 100dvh) - var(--viewer-height)) / 2);
+  bottom: auto;
+  padding: var(--viewer-trim);
+  padding-block-start: max(
+    var(--viewer-trim),
+    var(--safe-top, env(safe-area-inset-top, 0px)) -
+    var(--viewer-inset)
+  );
+  padding-block-end: max(
+    var(--viewer-trim),
+    var(--safe-bottom, env(safe-area-inset-bottom, 0px)) -
+    var(--viewer-inset)
+  );
+  padding-inline: max(
+      var(--viewer-trim),
+      var(--safe-left, env(safe-area-inset-left, 0px)) -
+      var(--viewer-inset)
+    )
+    max(
+      var(--viewer-trim),
+      var(--safe-right, env(safe-area-inset-right, 0px)) -
+      var(--viewer-inset)
+    );
+  overflow: hidden;
+  gap: 0;
+  background: var(--window-shell);
+  color: var(--window-ink);
+  border-color: var(--window-edge);
+  box-shadow: var(--window-frame-shadow);
+  /* Geometry reads the CSS bounds synchronously, even under global reduced motion. */
+  transition-property: none;
+}
+.file-viewer-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.file-viewer-dialog:focus {
+  outline: none;
+}
+dialog.file-viewer-dialog[data-expanded="true"] {
+  --viewer-inset: 8px;
+  --viewer-height: calc(var(--app-height, 100dvh) - 2 * var(--viewer-inset));
+  width: calc(100vw - 2 * var(--viewer-inset));
+}
+@media (max-width: 600px), (max-height: 500px) {
+  dialog.file-viewer-dialog {
+    --viewer-inset: 4px;
+    --viewer-trim: 4px;
+  }
+  dialog.file-viewer-dialog[data-expanded="true"] {
+    --viewer-inset: 0px;
+  }
+}
+@media (min-width: 601px) {
+  /* The geometry hook fits the wide window to visualViewport itself. Its synchronous
+     resize can precede the next --app-height sample by one animation frame. */
+  dialog.file-viewer-dialog:not([data-expanded="true"]) {
+    --viewer-height: min(820px, calc(100dvh - 2 * var(--viewer-inset)));
+    top: calc((100dvh - var(--viewer-height)) / 2);
+  }
+}
+@media (max-width: 600px) {
+  .file-viewer-window-controls > .window-minimize {
+    display: none;
+  }
+}
+:root[data-keyboard="true"] dialog.file-viewer-dialog[open] {
+  top: calc(var(--app-top, 0px) + 4px);
+  height: calc(var(--app-height, 100dvh) - 8px);
+  padding-block: 4px;
+}
+
+/* Keep casing ink separate from the paper / LCD / phosphor surface. */
+.file-viewer-heading,
+.file-workspace-rail,
+.file-viewer-footer {
+  flex: none;
+  min-width: 0;
+  color: var(--rail-ink, var(--window-ink));
+  text-shadow: var(--case-letter-shadow, none);
+  font-variant-numeric: tabular-nums;
+}
+.file-viewer-heading {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 6px 8px;
+}
+.file-viewer-mark {
+  display: grid;
+  place-items: center;
+  height: 36px;
+  color: var(--rail-tint, var(--window-ink));
+  border-radius: var(--viewer-curve);
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.file-viewer-title {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.file-viewer-title > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.25;
+}
+.file-viewer-title strong {
+  font-size: 16px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+}
+.file-viewer-title small {
+  font-size: 12px;
+  color: var(--rail-soft, var(--window-ink));
+}
+.file-viewer-window-controls {
+  display: flex;
+  gap: 3px;
+}
+.file-viewer-dialog
+  :is(.file-viewer-heading, .file-properties-heading, .file-workspace-rail)
+  .icon-button {
+  flex: none;
+  width: var(--viewer-target);
+  min-width: var(--viewer-target);
+  height: var(--viewer-target);
+  padding: 0;
+  border-radius: var(--viewer-curve);
+}
+.file-viewer-dialog .file-viewer-window-controls > button,
+.file-viewer-dialog .file-properties-heading > button {
+  color: inherit;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.file-viewer-dialog .file-viewer-window-controls > button:last-child {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.file-viewer-dialog .file-viewer-window-controls > button[aria-pressed="true"] {
+  color: var(--window-key-ink);
+  background: var(--window-pressed);
+  box-shadow: var(--window-pressed-shadow);
+}
+.file-viewer-dialog
+  :is(.file-viewer-heading, .file-properties-heading, .file-workspace-rail, .file-view-tools)
+  :is(button, a, summary):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+}
+@media (hover: hover) {
+  .file-viewer-dialog
+    :is(.file-viewer-window-controls, .file-properties-heading)
+    > button:not([aria-pressed="true"]):hover {
+    background: color-mix(in srgb, currentColor 13%, transparent);
+  }
+}
+
+/* Keep the sequence together and let file actions take their own line when needed. */
 .file-workspace-rail {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
   gap: 6px 12px;
-  padding: 6px;
-  flex: none;
-  color: var(--window-ink);
+  padding: 6px 6px 8px;
+  border-block-start: 1px solid color-mix(in srgb, currentColor 15%, transparent);
 }
-.file-workspace-rail:empty {
+:is(.file-workspace-rail, .file-viewer-actions):not(
+  :has(button:not([hidden]), a, [role="alert"], [role="status"])
+),
+.file-viewer-actions > [hidden] {
   display: none;
 }
-.file-workspace-rail:not(:has(button:not([hidden]), a, [role="alert"])) {
-  display: none;
-}
-.file-workspace-rail .file-viewer-navigation {
-  padding: 0;
-  flex: 1;
-}
-.file-workspace-rail .file-viewer-actions {
+.file-viewer-navigation,
+.file-viewer-actions {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  margin-left: auto;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
   gap: 6px;
 }
-.file-workspace-rail .icon-button {
-  width: 44px;
-  height: 44px;
+.file-viewer-navigation {
+  flex: 1 1 auto;
+}
+.file-viewer-dialog .file-viewer-navigation .image-gallery-navigation {
+  min-width: 0;
+  min-height: var(--viewer-target);
+  gap: 4px;
   padding: 0;
+  color: inherit;
+}
+.file-viewer-navigation .image-gallery-navigation > span {
+  min-width: 0;
+  padding-inline: 4px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.file-viewer-actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin: 0 0 0 auto;
+  padding: 0;
+  border: 0;
+}
+.file-viewer-dialog .file-workspace-rail .file-viewer-actions > :is(button, a),
+.file-viewer-dialog .file-view-tools :is(button, summary) {
+  min-height: var(--viewer-target);
+  background: var(--window-key);
+  color: var(--window-key-ink);
+  text-shadow: var(--cap-letter-shadow, none);
+  box-shadow: var(--window-key-shadow);
+  border: 1px solid var(--window-edge);
+  border-radius: var(--viewer-curve);
+}
+.file-viewer-dialog
+  .file-workspace-rail
+  .file-viewer-actions
+  > :is(button, a):active:not(:disabled),
+.file-viewer-dialog .file-view-tools button[aria-pressed="true"] {
+  background: var(--window-pressed);
+  box-shadow: var(--window-pressed-shadow);
+}
+.file-viewer-dialog
+  .file-workspace-rail
+  .file-viewer-navigation
+  :is(.secondary, .image-gallery-navigation) {
+  background: color-mix(in srgb, currentColor 7%, transparent);
+  border: 0;
+  border-radius: var(--viewer-curve);
+  color: inherit;
+  box-shadow: none;
+  min-height: var(--viewer-target);
+}
+.file-viewer-dialog .file-viewer-navigation .icon-button {
+  color: inherit;
+  background: transparent;
+}
+.file-viewer-dialog
+  .file-workspace-rail
+  .file-viewer-navigation
+  button:is(:hover, :active):not(:disabled) {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+/* Extracted files and shared previews also use the compact DownloadLink form. */
+.file-viewer-dialog .file-workspace-rail :is(.secondary, .icon-button:has(> .file-action-label)) {
+  width: auto;
+  height: auto;
+  min-width: var(--viewer-target);
+  gap: 6px;
+  padding: 6px 12px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: normal;
+  text-decoration: none;
+  overflow-wrap: anywhere;
 }
 .file-viewer-actions .file-action-label {
-  position: absolute;
-  width: 1px;
-  height: 1px;
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+}
+.file-viewer-actions > :is([role="alert"], [role="status"]) {
+  order: 1;
+  flex-basis: 100%;
+  max-height: 4.5em;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.file-viewer-actions > [role="alert"] {
+  padding: 6px 10px;
+  border-radius: var(--viewer-curve);
+  color: var(--danger);
+  background: var(--surface);
+  text-shadow: none;
+}
+.file-viewer-actions .spinner {
+  border-color: color-mix(in srgb, currentColor 25%, transparent);
+  border-top-color: currentColor;
+}
+
+.file-viewer-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
   overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+  border: 1px solid var(--line);
+  border-radius: var(--viewer-curve);
+  background: var(--window-screen);
+  box-shadow: var(--window-screen-shadow);
+  color: var(--ink);
 }
-.file-workspace-rail .file-viewer-actions > [hidden] {
-  display: none;
+.file-viewer-body[data-properties="true"] {
+  grid-template-columns: minmax(0, 1fr) var(--panel-width, 260px);
 }
+.file-viewer-content,
 .file-viewer-original,
-.file-viewer-editor {
+.file-viewer-editor,
+.file-viewer-original > .file-preview {
   min-width: 0;
   min-height: 0;
   flex: 1;
@@ -587,32 +622,305 @@
 .file-viewer-editor[hidden] {
   display: none;
 }
+.file-viewer-content,
 .file-viewer-original > .file-preview {
   max-height: none;
-  min-height: 0;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
   overflow: auto;
+  overscroll-behavior: contain;
+}
+.file-viewer-original > :is([role="status"], [role="alert"]),
+.file-viewer-original > .file-preview > p {
+  margin: 0;
+  padding: 16px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.file-viewer-original > [role="status"] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 100%;
+}
+.file-viewer-original > [role="status"] .spinner {
+  flex: none;
+}
+.file-viewer-original > [role="alert"] {
+  color: var(--danger);
 }
 .file-viewer-footer {
-  padding: 5px 8px 0;
-  min-height: 28px;
+  padding: 6px 8px 0;
+  font-size: 13px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
-@media (max-width: 600px) {
-  .file-viewer-body {
-    position: relative;
+
+.file-viewer-properties {
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-inline: 16px;
+  border-inline-start: 1px solid var(--line);
+  background: var(--surface);
+}
+.file-properties-heading {
+  position: sticky;
+  top: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+  background: var(--surface);
+  border-block-end: 1px solid var(--line);
+  padding-block: 4px;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.file-viewer-properties dl {
+  margin: 0 0 16px;
+  font-size: 14px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.file-viewer-properties dt {
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.file-viewer-properties dd {
+  margin: 3px 0 0;
+  user-select: text;
+}
+.file-viewer-properties dd:first-of-type {
+  font-weight: 600;
+}
+
+/* Measure the actual window, including when a tablet is rotated or a desktop window resized. */
+@container file-viewer (max-width: 680px) {
+  .file-viewer-heading {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 4px;
+    padding: 2px 4px 6px;
+  }
+  .file-viewer-title strong {
+    font-size: 15px;
+  }
+  .file-viewer-mark {
+    display: none;
+  }
+  .file-viewer-window-controls {
+    gap: 1px;
+  }
+  .file-workspace-rail {
+    padding: 5px 4px 7px;
+    gap: 6px;
+  }
+  .file-viewer-navigation,
+  .file-viewer-actions {
+    gap: 4px;
+  }
+  .file-viewer-dialog .file-workspace-rail :is(.secondary, .icon-button:has(> .file-action-label)) {
+    gap: 4px;
+    padding-inline: 8px;
+    font-size: 13px;
   }
   .file-viewer-body[data-properties="true"] {
-    grid-template-rows: minmax(0, 1fr);
+    position: relative;
+    grid-template-columns: minmax(0, 1fr);
   }
   .file-viewer-properties {
     position: absolute;
     inset: 0 0 0 auto;
-    width: min(290px, 92%);
+    width: min(320px, 96%);
     z-index: 5;
-    background: var(--window-screen);
-    border-left: 1px solid var(--line);
-    box-shadow: -8px 0 24px #0005;
+    padding-inline: 12px;
+    box-shadow: -8px 0 24px #0004;
+  }
+  .file-viewer-properties dl {
+    display: grid;
+    grid-template-columns: minmax(0, 30%) minmax(0, 1fr);
+    align-items: baseline;
+    gap: 12px;
+    margin-block-start: 14px;
+  }
+  .file-viewer-properties :is(dt, dd) {
+    margin: 0;
+  }
+}
+@container file-viewer (max-width: 440px) and (min-height: 430px) {
+  /* A whole line for the filename, even on 320px screens with enlarged controls. */
+  .file-viewer-title {
+    display: contents;
+  }
+  .file-viewer-title strong {
+    grid-column: 1 / -1;
+  }
+  .file-viewer-heading {
+    padding-block: 6px 3px;
+    row-gap: 1px;
+  }
+}
+@container file-viewer (max-width: 440px) {
+  .file-viewer-origin {
+    display: none;
+  }
+  .file-viewer-navigation:has(.image-gallery-navigation) {
+    flex-basis: 100%;
+    justify-content: space-between;
+  }
+  .file-workspace-rail:has(.image-gallery-navigation) .file-viewer-actions {
+    flex-basis: 100%;
+  }
+  .file-workspace-rail:has(.image-gallery-navigation) .file-viewer-actions > .secondary {
+    margin-inline-start: auto;
+  }
+  .file-viewer-footer {
+    padding: 4px 6px 0;
+    font-size: 12px;
+  }
+}
+@container file-viewer (max-width: 355px) {
+  .file-viewer-navigation > button svg {
+    display: none;
+  }
+  .file-viewer-navigation .image-gallery-navigation > span {
+    font-size: 12px;
+    padding-inline: 0;
+  }
+}
+@container file-viewer (max-height: 430px) {
+  .file-viewer-heading {
+    padding-block: 2px 3px;
+  }
+  .file-workspace-rail {
+    padding-block: 3px 4px;
+    row-gap: 4px;
+    max-height: 45%;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .file-viewer-dialog .file-view-tools {
+    padding-block: 3px;
+  }
+}
+@media (max-width: 600px), (max-height: 500px) {
+  :root:is([data-theme="crt-green"], [data-theme="hitech-2000s"])
+    .file-viewer-dialog
+    > .file-viewer-body {
+    border-width: 3px;
+  }
+  .file-viewer-dialog .file-document {
+    padding: 12px 16px;
+  }
+}
+
+/* When tool rows outgrow the screen, scroll within the active surface. Never shrink
+   the book's measured pages or the editor canvas to make room for controls. */
+.file-viewer-dialog .file-editor-embedded,
+.file-viewer-dialog .reader-file-preview,
+.file-viewer-dialog .book-reader {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.file-viewer-dialog .file-editor-embedded > .file-editor-toolbar,
+.file-viewer-dialog .file-editor-embedded > .file-format-tools > .format-tool-row {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-padding-inline: 8px;
+}
+.file-viewer-dialog .file-editor-toolbar .icon-button {
+  flex: none;
+}
+.file-viewer-dialog
+  .file-editor-embedded
+  :is(.file-editor-close, .file-editor-conflict-actions, .file-editor-preview-actions)
+  :is(button, a) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.file-viewer-dialog .file-editor-close {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  background: var(--surface);
+}
+.file-viewer-dialog .reader-file-mode .secondary {
+  min-width: 0;
+  white-space: normal;
+  padding: 4px 6px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid transparent;
+  box-shadow: none;
+  border-radius: var(--viewer-curve);
+}
+.file-viewer-dialog .reader-file-mode .secondary[aria-pressed="true"] {
+  background: var(--selection, var(--soft));
+  border-color: var(--selection-edge, var(--line));
+  color: var(--ink);
+}
+.file-viewer-dialog .reader-toolbar {
+  grid-template-columns: minmax(0, 1fr) repeat(4, var(--viewer-target));
+  gap: 4px;
+}
+.file-viewer-dialog :is(.reader-toolbar, .reader-bottom) .secondary {
+  padding-inline: 0;
+}
+@container file-viewer (max-width: 480px) {
+  .file-viewer-dialog .file-editor-mode {
+    gap: 4px;
+    padding: 4px;
+  }
+  .file-viewer-dialog .file-editor-mode .secondary {
+    font-size: 13px;
+    padding-inline: 6px;
+  }
+  .file-viewer-dialog .file-editor-mode .secondary svg {
+    display: none;
+  }
+  .file-viewer-dialog .file-editor-mode small {
+    order: initial;
+    flex: 1 1 64px;
+    line-height: 1.25;
+  }
+}
+@container file-viewer (max-height: 430px) {
+  .file-viewer-dialog .file-editor-embedded {
+    gap: 2px;
+  }
+  .file-viewer-dialog :is(.reader-file-mode, .reader-toolbar, .reader-bottom, .file-editor-mode) {
+    padding-block: 2px;
+  }
+  /* Keep the status slot stable while speech starts or stops. */
+  .file-viewer-dialog .reader-voice-status {
+    height: 1.5em;
+  }
+}
+@container file-viewer (min-width: 510px) and (max-height: 430px) {
+  /* Share the top line with the reader toolbar in landscape. Raw text keeps
+     its own sticky controls. No changes to page measurement or navigation. */
+  .file-viewer-dialog .reader-file-preview:has(> .reader-file-mode + .book-reader) {
+    position: relative;
+    --mode-width: min(42%, 250px);
+  }
+  .file-viewer-dialog .reader-file-mode:has(+ .book-reader) {
+    position: absolute;
+    inset: 0 auto auto 0;
+    z-index: 1;
+    width: var(--mode-width);
+    grid-template-columns: 2fr 3fr;
+    gap: 2px;
+    padding-inline: 3px;
+  }
+  .file-viewer-dialog .reader-file-mode:has(+ .book-reader) .secondary {
+    font-size: 13px;
+  }
+  .file-viewer-dialog .reader-file-mode + .book-reader .reader-toolbar {
+    padding-inline-start: var(--mode-width);
   }
 }

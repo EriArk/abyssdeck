@@ -36,8 +36,13 @@ export function HelpButton({ topic }: { topic?: HelpTopic }) {
       type="button"
       className="icon-button workspace-help-button"
       aria-label="Справка и клавиши"
+      aria-haspopup="dialog"
       title="Справка и клавиши"
-      onClick={() => window.dispatchEvent(new CustomEvent(eventName, { detail: topic ?? "home" }))}
+      onClick={(event) => {
+        // A tap in Safari need not focus the button. Retain the exact return target.
+        event.currentTarget.focus({ preventScroll: true });
+        window.dispatchEvent(new CustomEvent(eventName, { detail: topic ?? "home" }));
+      }}
     >
       <Icon name="help" />
     </button>

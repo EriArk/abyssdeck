@@ -1,0 +1,14 @@
+[Unit]
+Description=AbyssDeck headless Wayland display
+PartOf=graphical-session.target
+After=graphical-session-pre.target
+Before=abyssdeck-rdp.service
+ConditionEnvironment=WAYLAND_DISPLAY
+[Service]
+Environment=GST_PLUGIN_PATH=%h/.local/share/abyssdeck/desktop/lib/gstreamer-1.0
+ExecStart=/usr/bin/python3 -B %h/.local/share/abyssdeck/desktop/monitor.py
+Restart=always
+RestartSec=5
+UMask=0077
+[Install]
+WantedBy=graphical-session.target

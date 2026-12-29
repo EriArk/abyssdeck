@@ -1,0 +1,181 @@
+.workspace .composer .composer-input textarea {
+  /* WebKit's intrinsic text area width can exceed a narrow grid track. */
+  min-width: 0;
+  width: 100%;
+}
+/* WebKit can keep the old intrinsic width of an invisible native option
+   after rotation. Keep the real picker and its 44px target, and constrain
+   only its label. The surrounding editor and its popovers stay unrestricted. */
+.workspace :is(.composer-option, .access-picker):has(> select) {
+  overflow: clip;
+}
+.workspace :is(.composer-option, .access-picker) > select {
+  min-width: 0;
+  max-width: 100%;
+  contain: layout;
+}
+/* Keep 44px targets. The avatar duplicates the role on very narrow messages. */
+.chat-pane .message-meta {
+  container: codex-message / inline-size;
+  flex-wrap: wrap;
+  row-gap: 12px;
+}
+@container codex-message (max-width: 306px) {
+  .message-meta:has(.branch-answer, .badge) > .avatar {
+    display: none;
+  }
+  .message-meta > .badge {
+    max-width: 6.5em;
+  }
+}
+.chat-pane .chat-status-row > .codex-action-bar {
+  grid-area: 2 / 1 / auto / -1;
+  align-items: center;
+  margin: 0;
+}
+.chat-pane .chat-status-row:not(:has(.turn-status, .context-usage[open])) > .codex-action-bar {
+  grid-area: 1 / 1;
+  align-self: center;
+  justify-content: flex-start;
+}
+.chat-pane .chat-status-row:not(:has(.message-navigation, .turn-status)) > .codex-action-bar {
+  grid-column: 1 / -1;
+}
+@media (max-width: 374px) {
+  :root .workspace-header .header-project > span {
+    display: block;
+    text-overflow: ellipsis;
+  }
+  :root .workspace-header .header-project > span svg {
+    display: none;
+  }
+  :root .workspace-header .header-project small {
+    padding-inline-start: 0;
+  }
+  :root .workspace-header .header-project {
+    padding-inline: 2px;
+  }
+  .chat-pane
+    .chat-status-row:has(.message-navigation)
+    > .codex-action-bar:has(.context-usage[open]) {
+    grid-area: 2 / 1 / auto / -1;
+  }
+}
+:root:is([data-chat-height="short"], [data-chat-height="tiny"]) {
+  .chat-pane,
+  .gpt-chat {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: 6px;
+  }
+  .chat-reading-area {
+    min-height: min(82px, calc(var(--app-height) * 0.2));
+  }
+  .chat-reading-area > :is(.chat-scroll, .gpt-message-scroll) {
+    padding-block: 8px;
+  }
+  .workspace .chat-status-row {
+    margin-block: 0 2px;
+  }
+  .workspace .composer {
+    padding-block: 0 4px;
+    margin-block: 0 4px;
+    flex-shrink: 0;
+  }
+  .workspace .gpt-composer-wrap {
+    padding-block: 0;
+  }
+  .workspace :is(.gpt-input-row, .composer-input) {
+    align-items: center;
+    gap: 3px;
+  }
+  .workspace .composer-input {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .workspace :is(.composer-input, .gpt-input-row) > .composer-tools {
+    display: flex;
+    margin-block: 0;
+    align-items: center;
+    align-self: center;
+    position: relative;
+  }
+  .workspace .composer-tools > .composer-loading-slot {
+    position: absolute;
+    pointer-events: none;
+    top: -3px;
+    left: -4px;
+    width: 15px;
+  }
+  .workspace .composer-submit {
+    flex-direction: row;
+    gap: 0;
+  }
+  .workspace :is(.composer-input, .gpt-input-row) textarea {
+    --composer-min-lines: 1;
+    --composer-max-lines: 2;
+    align-self: center;
+    padding-block: 9px;
+    font-size: 16px;
+  }
+  .workspace .composer-mode-hint {
+    line-height: 1.2;
+    padding-block: 0;
+  }
+}
+:root[data-chat-height="tiny"] .workspace :is(.composer-input, .gpt-input-row) textarea {
+  --composer-max-lines: 1;
+}
+@media (min-width: 640px) {
+  :root:is([data-chat-height="short"], [data-chat-height="tiny"])
+    .chat-pane
+    .chat-status-row:has(.turn-status):has(.message-navigation):has(.codex-action-bar):not(
+      :has(.context-usage[open])
+    ) {
+    grid-template-columns: minmax(0, 1fr) minmax(200px, 36%) auto;
+    & > .codex-action-bar {
+      grid-area: 1 / 2;
+    }
+    & > .message-navigation {
+      grid-column: 3;
+    }
+  }
+}
+
+/* When there is one line of input above a landscape keyboard, give the
+   conversation a little room. Extra attachments and warnings keep their own rows. */
+@media (min-width: 745px) and (max-width: 1099px) {
+  :root[data-chat-height="tiny"][data-keyboard="true"]
+    .workspace
+    .composer:has(> .composer-options:first-child + .composer-input:last-child) {
+    display: grid;
+    grid-template-columns: minmax(290px, 43%) minmax(0, 1fr);
+    align-items: center;
+    gap: 7px;
+    padding-block: 3px;
+  }
+  :root[data-chat-height="tiny"][data-keyboard="true"]
+    .workspace
+    .composer-options:first-child:has(+ .composer-input:last-child) {
+    border-block-end: 0;
+    border-inline-end: 1px solid var(--line);
+    padding-inline-end: 3px;
+  }
+}
+
+/* Avoid dedicating an empty row to the tools key before Codex publishes
+   context usage. With a meter or an expanded status keep the full width. */
+@media (min-width: 390px) and (max-width: 639px) {
+  .chat-pane
+    .chat-status-row:has(.turn-status):has(.message-navigation):has(
+      > .codex-action-bar:not(:has(.context-usage))
+    ):not(:has(.turn-details)) {
+    grid-template-columns: minmax(0, 1fr) 44px auto;
+    align-items: center;
+    & > .codex-action-bar {
+      grid-area: 1 / 2;
+    }
+    & > .message-navigation {
+      grid-column: 3;
+    }
+  }
+}

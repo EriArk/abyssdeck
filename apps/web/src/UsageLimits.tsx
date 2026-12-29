@@ -1,4 +1,5 @@
 import type { UsageGroup as Group } from "@codex-web/shared";
+import { MachineStatistics } from "./CodexStatistics";
 import type { Machine } from "./types";
 import { useUsageLimits } from "./UsageLimitsState";
 import { UsageResetCredits } from "./UsageResetCredits";
@@ -81,6 +82,7 @@ function Usage({ machine, open }: { machine: Machine; open: boolean }) {
           </details>
         ),
       )}
+      {open && <MachineStatistics kind="usage" machineId={machine.id} />}
       {open && <UsageResetCredits machineId={machine.id} data={data} refresh={refresh} />}
     </section>
   );

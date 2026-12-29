@@ -27,6 +27,8 @@ import { CollapsibleCode } from "./CollapsibleCode";
 import { CopyButton } from "./CopyButton";
 import { Icon } from "./icons";
 import { MarkdownTable } from "./MarkdownTable";
+import { NotebookEntry } from "./NotebookEntry";
+import { notebookKey, notebookLinkKey, notebookProject } from "./notebookPresentation";
 import { PanelDivider } from "./PanelDivider";
 import { PinnedList } from "./PinnedList";
 import { ProjectCorePanel } from "./ProjectCore";
@@ -38,6 +40,7 @@ import { useWorkspaceDialog } from "./useWorkspaceDialog";
 import { useWorkspaceAudience, WorkspaceAudience } from "./WorkspaceAudience";
 import { WorkspaceProjectFilter } from "./WorkspaceProjectFilter";
 import "./notebook.css";
+import "./notebook-surface.css";
 export type NotebookRequest = {
   scope: NotebookScope;
   target?: NotebookTarget;
@@ -48,8 +51,7 @@ export type NotebookRequest = {
   personal?: boolean;
 };
 export type WorkspaceDestination = { target: NotebookLink; version: number };
-export const notebookKey = (scope: NotebookScope) =>
-  scope ? `${scope.client}:${scope.projectId}` : "global";
+export { notebookKey };
 export function cleanTarget(t: NotebookTarget): NotebookTarget {
   const { client, kind, id, title, projectId, threadId, turnId, messageId } = t;
   return { client, kind, id, title, projectId, threadId, turnId, messageId };
@@ -62,6 +64,33 @@ type Draft = NoteWrite &
     createdAt?: number;
     savedAt?: number;
   };
+
+// The keyboard can shrink the document after the browser has already scrolled to the field.
+// Only move this pane on shrink. Typing, a user scroll or restoring a parked window must not jump.
+function watchNotebookDocument(pane: HTMLDivElement | null) {
+  if (!pane) return;
+  let height = pane.clientHeight;
+  const observer = new ResizeObserver(() => {
+    const previous = height;
+    height = pane.clientHeight;
+    const field = document.activeElement;
+    if (
+      !height ||
+      height >= previous ||
+      document.documentElement.dataset.keyboard !== "true" ||
+      !field?.matches("input, textarea, select") ||
+      !pane.contains(field)
+    )
+      return;
+    const view = pane.getBoundingClientRect();
+    const box = field.getBoundingClientRect();
+    if (box.top < view.top) pane.scrollTop += box.top - view.top - 4;
+    else if (box.bottom > view.bottom) pane.scrollTop += box.bottom - view.bottom + 4;
+  });
+  observer.observe(pane);
+  return () => observer.disconnect();
+}
+
 const drafts = (prefix: string): Draft[] => {
   const rows: Draft[] = [];
   for (let i = 0; i < localStorage.length; i++) {
@@ -90,9 +119,12 @@ type NotebookProps = {
   onOpen: (target: NotebookLink) => void;
   onRequest: (request: NotebookRequest) => void;
 };
-export function NotebookPanel(props: NotebookProps) {
+type ProjectNotebookProps = NotebookProps & {
+  request: NotebookRequest & { scope: NonNullable<NotebookScope> };
+};
+function shouldCheckProject(props: NotebookProps): props is ProjectNotebookProps {
   const r = props.request;
-  const eligible =
+  return (
     !!pageWorkspace &&
     r?.scope?.client === "codex" &&
     !r.personal &&
@@ -100,22 +132,28 @@ export function NotebookPanel(props: NotebookProps) {
     !r.itemId &&
     !r.capture &&
     !r.target &&
-    r.mode !== "scheduled";
-  return eligible ? (
-    <SharedNotebookEntry key={r!.scope!.projectId + ":" + r!.mode} {...props} />
+    r.mode !== "scheduled"
+  );
+}
+export function NotebookPanel(props: NotebookProps) {
+  return shouldCheckProject(props) ? (
+    <SharedNotebookEntry
+      key={`${props.request.scope.projectId}:${props.request.mode}`}
+      {...props}
+    />
   ) : (
     <PersonalNotebookPanel {...props} />
   );
 }
-function SharedNotebookEntry(props: NotebookProps) {
-  const scope = props.request!.scope!,
+function SharedNotebookEntry(props: ProjectNotebookProps) {
+  const scope = props.request.scope,
     [revision, setRevision] = useState(0);
   const association = useSharedResource<{ project: SharedProject | null }>(
-    "/team/project-association?personalProjectId=" + encodeURIComponent(scope.projectId),
+    `/team/project-association?personalProjectId=${encodeURIComponent(scope.projectId)}`,
     revision,
   );
   if (association.value?.project?.visibility === "shared") {
-    const mode = props.request!.mode ?? "notes",
+    const mode = props.request.mode ?? "notes",
       kind: SharedItemKind =
         mode === "notes"
           ? "note"
@@ -133,7 +171,7 @@ function SharedNotebookEntry(props: NotebookProps) {
         <SharedPanel
           target={{ projectId: association.value.project.id, scope, kind }}
           onClose={props.onClose}
-          onPersonal={() => props.onRequest({ ...props.request!, personal: true })}
+          onPersonal={() => props.onRequest({ ...props.request, personal: true })}
         />
       </Suspense>
     );
@@ -223,28 +261,21 @@ function PersonalNotebookPanel(props: NotebookProps) {
   ) : props.request?.capture ? (
     <CaptureNote capture={props.request.capture} onClose={props.onClose} />
   ) : (
-    <NotebookEditor {...props} />
+    // A slow task listing must never expose note rows with completion controls.
+    <NotebookEditor key={props.request?.mode === "tasks" ? "tasks" : "notes"} {...props} />
   );
 }
-function NotebookEditor({
-  request,
-  onClose,
-  onOpen,
-  onRequest,
-}: {
-  request: NotebookRequest | undefined;
-  onClose: () => void;
-  onOpen: (target: NotebookLink) => void;
-  onRequest: (request: NotebookRequest) => void;
-}) {
+function NotebookEditor({ request, onClose, onOpen, onRequest }: NotebookProps) {
   const isTask = request?.mode === "tasks",
     base = `/workspace/${isTask ? "tasks" : "notes"}`,
     prefix = isTask ? "workspace-task-draft:" : "workspace-note-draft:";
   const labels = {
     title: isTask ? "Задачи" : "Заметки и ссылки",
     item: isTask ? "задача" : "заметка",
-    plural: isTask ? "задачи" : "заметки",
-    genitive: isTask ? "задач" : "заметок",
+    back: isTask ? "К списку задач" : "К списку заметок",
+    pin: isTask ? "Закрепить задачу" : "Закрепить заметку",
+    remove: isTask ? "Удалить задачу" : "Удалить заметку",
+    name: isTask ? "Название задачи" : "Название заметки",
   };
   const [filter, setFilter] = useState("open");
   const today = new Date(),
@@ -289,14 +320,17 @@ function NotebookEditor({
     [deleted, setDeleted] = useState(false),
     [confirmDelete, setConfirmDelete] = useState(false),
     [status, setStatus] = useState("");
-  const editRef = useRef(edit);
+  const recovery = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLElement>(null);
   useWorkspaceDialog(dialog, !!request, isTask ? "tasks" : "notes");
   const audience = useWorkspaceAudience(
     edit?.scope ?? null,
     edit?.id ?? "notebook-none",
     !!edit?.revision || !!edit?.source || !!request?.personal,
   );
-  editRef.current = edit;
+  useEffect(() => {
+    if (conflict || deleted) recovery.current?.scrollIntoView({ block: "nearest" });
+  }, [conflict, deleted]);
   const generation = useRef(0),
     active = useRef(false);
   active.current = !!request;
@@ -370,6 +404,9 @@ function NotebookEditor({
     generation.current++;
     setBusy(false);
     setEdit(null);
+    setConfirmDelete(false);
+    setConflict(null);
+    setDeleted(false);
     setScope(request.allProjects ? "all" : notebookKey(request.scope));
     setQuery("");
     setFilter("open");
@@ -668,11 +705,28 @@ function NotebookEditor({
     if (!a || !b) return a ? 1 : b ? -1 : 0;
     return a.name.localeCompare(b.name, "ru") || ak.localeCompare(bk);
   });
-  const projectLabel = (s: NotebookScope) => {
-    if (!s) return "Без проекта";
-    const p = projects.items.find((p) => notebookKey(p.scope) === notebookKey(s));
-    return `${p?.scope.name ?? s.name} · ${s.client === "gpt" ? "GPT" : "Codex"}${p?.availability === "missing" ? " · Недоступен" : p?.availability === "archived" ? " · Архив" : ""}`;
-  };
+  const catalog = new Map(projects.items.map((p) => [notebookKey(p.scope), p]));
+  const projectChoices = orderedScopes.map(
+    ([key, s]) => [key, notebookProject(s, catalog).label] as const,
+  );
+  const moreProjects =
+    projects.nextOffset === null
+      ? undefined
+      : () =>
+          void operation(async () => {
+            const next = await api<TaskProjectsPage>(
+              `/workspace/projects?offset=${projects.nextOffset}`,
+            );
+            setProjects((old) => ({
+              items: [
+                ...old.items,
+                ...next.items.filter(
+                  (p) => !old.items.some((n) => notebookKey(n.scope) === notebookKey(p.scope)),
+                ),
+              ],
+              nextOffset: next.nextOffset,
+            }));
+          });
   const change = (next: Partial<Draft>) => {
     if (edit) keep({ ...edit, ...next, changedAt: Date.now() });
   };
@@ -681,10 +735,20 @@ function NotebookEditor({
       (scope === "all" || notebookKey(d.scope) === scope) &&
       (!query || `${d.title} ${d.body}`.toLocaleLowerCase().includes(query.toLocaleLowerCase())),
   );
+  const target = request.target;
+  const source = edit?.source;
+  const linkToAdd =
+    edit &&
+    target &&
+    edit.links.length < 8 &&
+    !edit.links.some((t) => notebookLinkKey(t) === notebookLinkKey(target))
+      ? target
+      : null;
   return createPortal(
     <dialog
       ref={dialog}
-      className="notebook-dialog workspace-window"
+      className="notebook-dialog workspace-window personal-notebook"
+      data-editing={!!edit}
       data-workspace-module={isTask ? "tasks" : "notes"}
       aria-label={labels.title}
       tabIndex={-1}
@@ -695,7 +759,56 @@ function NotebookEditor({
     >
       <header className="notebook-heading">
         <Icon name={isTask ? "check" : "file"} />
+        {edit && (
+          <button
+            type="button"
+            className="icon-button notebook-back"
+            disabled={busy}
+            aria-label={labels.back}
+            title={labels.back}
+            onClick={() => {
+              generation.current++;
+              setEdit(null);
+              setConflict(null);
+              setDeleted(false);
+              setConfirmDelete(false);
+              setError("");
+              setStatus("");
+              requestAnimationFrame(() => list.current?.focus({ preventScroll: true }));
+            }}
+          >
+            <Icon name="back" />
+          </button>
+        )}
         <strong>{labels.title}</strong>
+        {isTask && (
+          <button
+            type="button"
+            className="notebook-schedule"
+            aria-label="Расписания ChatGPT"
+            title="Расписания ChatGPT"
+            disabled={busy}
+            onClick={() => onRequest({ mode: "scheduled", scope: null, allProjects: true })}
+          >
+            <Icon name="schedule" size={18} />
+            <span>
+              Расписания<span> ChatGPT</span>
+            </span>
+          </button>
+        )}
+        <button
+          type="button"
+          className="primary notebook-create"
+          disabled={busy}
+          aria-label={`Новая ${labels.item}`}
+          title={`Новая ${labels.item}`}
+          onClick={create}
+        >
+          <Icon name="plus" size={18} />
+          <span>
+            Новая<span> {labels.item}</span>
+          </span>
+        </button>
         <button
           type="button"
           className="icon-button"
@@ -712,66 +825,6 @@ function NotebookEditor({
           {storageError && <p>{storageError}</p>}
         </div>
       )}
-      {status && (
-        <p className="notebook-status" role="status">
-          {status}
-        </p>
-      )}
-      {
-        <div className="notebook-task-controls" data-editing={!!edit}>
-          <WorkspaceProjectFilter
-            label={isTask ? "Проекты задач" : "Проекты заметок"}
-            value={scope}
-            choices={[
-              ["all", "Все проекты"],
-              ...orderedScopes.map(([key, s]) => [key, projectLabel(s)] as const),
-            ]}
-            disabled={busy}
-            onChange={setScope}
-            onMore={
-              projects.nextOffset !== null
-                ? () =>
-                    void operation(async () => {
-                      const next = await api<TaskProjectsPage>(
-                        `/workspace/projects?offset=${projects.nextOffset}`,
-                      );
-                      setProjects((old) => ({
-                        items: [
-                          ...old.items,
-                          ...next.items.filter(
-                            (p) =>
-                              !old.items.some((n) => notebookKey(n.scope) === notebookKey(p.scope)),
-                          ),
-                        ],
-                        nextOffset: next.nextOffset,
-                      }));
-                    })
-                : undefined
-            }
-          />
-          <button
-            type="button"
-            className="icon-button"
-            disabled={busy}
-            aria-label={isTask ? "Новая задача" : "Новая заметка"}
-            onClick={create}
-          >
-            <Icon name="plus" />
-          </button>
-        </div>
-      }
-      {isTask && (
-        <div className="notebook-controls">
-          <button
-            type="button"
-            className="secondary"
-            onClick={() => onRequest({ mode: "scheduled", scope: null, allProjects: true })}
-          >
-            <Icon name="history" />
-            Расписания ChatGPT
-          </button>
-        </div>
-      )}
       <div className="notebook-layout" data-editing={!!edit}>
         <PanelDivider
           target=".notebook-list"
@@ -781,42 +834,67 @@ function NotebookEditor({
           min={220}
           max={480}
         />
-        <aside className="notebook-list" aria-label={isTask ? "Список задач" : "Список заметок"}>
-          <input
-            type="search"
-            aria-label={isTask ? "Найти задачу" : "Найти заметку"}
-            placeholder={isTask ? "Найти задачу…" : "Найти заметку…"}
-            maxLength={200}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          {isTask && (
-            <select
-              className="task-filter"
-              aria-label="Состояние задач"
-              value={filter}
+        <aside
+          ref={list}
+          tabIndex={-1}
+          className="notebook-list"
+          aria-label={isTask ? "Список задач" : "Список заметок"}
+        >
+          <div className="notebook-task-controls">
+            <WorkspaceProjectFilter
+              label={isTask ? "Проекты задач" : "Проекты заметок"}
+              value={scope}
+              choices={[["all", "Все проекты"], ...projectChoices]}
               disabled={busy}
-              onChange={(e) => setFilter(e.target.value)}
-            >
-              <option value="open">Открытые</option>
-              <option value="today">На сегодня</option>
-              <option value="doing">В работе</option>
-              <option value="blocked">Заблокировано</option>
-              <option value="done">Выполнено</option>
-              <option value="all">Все</option>
-            </select>
+              onChange={setScope}
+              onMore={moreProjects}
+            />
+            <div className="notebook-query">
+              <label className="notebook-search">
+                <Icon name="search" size={17} />
+                <input
+                  type="search"
+                  aria-label={isTask ? "Найти задачу" : "Найти заметку"}
+                  placeholder="Поиск"
+                  maxLength={200}
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+              </label>
+              {isTask && (
+                <select
+                  className="task-filter"
+                  aria-label="Состояние задач"
+                  value={filter}
+                  disabled={busy}
+                  onChange={(e) => setFilter(e.target.value)}
+                >
+                  <option value="open">Открытые</option>
+                  <option value="today">На сегодня</option>
+                  <option value="doing">В работе</option>
+                  <option value="blocked">Заблокировано</option>
+                  <option value="done">Выполнено</option>
+                  <option value="all">Все</option>
+                </select>
+              )}
+            </div>
+          </div>
+          {status && !edit && (
+            <p className="notebook-status" role="status">
+              {status}
+            </p>
           )}
-          {request.target && (
+          {target && (
             <div className="notebook-context-actions">
               <button
                 type="button"
                 className="secondary notebook-context"
                 disabled={busy}
-                onClick={() => void pin(request.target!, request.scope)}
+                onClick={() => void pin(target, request.scope)}
               >
-                <Icon name="results" />
+                <Icon name="link" size={17} />
                 <span>
-                  Сохранить ссылку<small>{request.target.title}</small>
+                  Сохранить ссылку<small title={target.title}>{target.title}</small>
                 </span>
               </button>
               {!isTask && (
@@ -826,8 +904,8 @@ function NotebookEditor({
                   disabled={busy}
                   onClick={() => onRequest({ ...request, mode: "tasks", itemId: undefined })}
                 >
-                  <Icon name="check" />
-                  Создать задачу по ссылке
+                  <Icon name="check" size={17} />
+                  <span>Создать задачу по ссылке</span>
                 </button>
               )}
             </div>
@@ -844,8 +922,13 @@ function NotebookEditor({
                   disabled={busy || p.target.availability === "missing"}
                   onClick={() => void open(p.target)}
                 >
-                  {p.target.title}
-                  {p.target.availability === "missing" && <small>Источник недоступен</small>}
+                  <Icon name="pin" size={15} />
+                  <span>
+                    <span className="notebook-pin-title" title={p.target.title}>
+                      {p.target.title}
+                    </span>
+                    {p.target.availability === "missing" && <small>Источник недоступен</small>}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -881,64 +964,50 @@ function NotebookEditor({
           )}
           {filteredDrafts.length > 0 && (
             <section aria-label={isTask ? "Черновики задач" : "Черновики заметок"}>
-              <h3>Черновики</h3>
+              <h3>
+                Черновики <span>На этом устройстве</span>
+              </h3>
               {filteredDrafts.map((d) => (
-                <div className="notebook-row" key={d.id}>
-                  <button type="button" disabled={busy} onClick={() => select(d, true)}>
-                    {d.title || "Без названия"}
-                    <small>На этом устройстве</small>
-                  </button>
-                </div>
+                <NotebookEntry
+                  key={d.id}
+                  entry={{ ...d, excerpt: d.body.slice(0, 160), updatedAt: d.changedAt }}
+                  project={notebookProject(d.scope, catalog)}
+                  today={today}
+                  taskDay={isTask ? day : undefined}
+                  draft
+                  selected={dirty && edit?.id === d.id}
+                  disabled={busy}
+                  onSelect={() => select(d, true)}
+                />
               ))}
             </section>
           )}
+          {page.items.length > 0 && <h3>{isTask ? "Задачи" : "Заметки"}</h3>}
+          {page.items.map((n) => (
+            <NotebookEntry
+              key={n.id}
+              entry={n}
+              project={notebookProject(n.scope, catalog)}
+              today={today}
+              taskDay={isTask ? day : undefined}
+              selected={!dirty && edit?.id === n.id}
+              disabled={busy}
+              onSelect={() => void load(n.id)}
+              onComplete={edit?.id === n.id && dirty ? undefined : () => void changeStatus(n)}
+            />
+          ))}
           {loading && (
-            <p role="status">
+            <p className="notebook-hint" role="status">
               <span className="spinner" /> Загружаю…
             </p>
           )}
-          {page.items.map((n) => (
-            <div
-              className="notebook-row"
-              key={n.id}
-              data-selected={edit?.id === n.id}
-              data-task={isTask}
-            >
-              {isTask && (
-                <button
-                  type="button"
-                  className="icon-button task-complete"
-                  aria-label={`${n.status === "done" ? "Вернуть в работу" : "Завершить"}: ${n.title}`}
-                  disabled={busy || (edit?.id === n.id && dirty)}
-                  onClick={() => void changeStatus(n)}
-                >
-                  {n.status === "done" ? <Icon name="check" /> : <span className="task-circle" />}
-                </button>
-              )}
-              <button type="button" disabled={busy} onClick={() => void load(n.id)}>
-                <b>{n.title}</b>
-                {isTask && (
-                  <span className="task-meta">
-                    {n.status === "doing"
-                      ? "В работе"
-                      : n.status === "blocked"
-                        ? "Заблокировано"
-                        : n.status === "done"
-                          ? "Выполнено"
-                          : "Открыта"}
-                    {n.priority === 2 ? " · Важно" : ""}
-                    {n.dueAt ? ` · ${n.dueAt}` : ""}
-                  </span>
-                )}
-                <small>
-                  {isTask ? projectLabel(n.scope) : n.excerpt || n.scope?.name || "Общая заметка"}
-                </small>
-              </button>
-            </div>
-          ))}
-          {!loading && !page.items.length && !filteredDrafts.length && (
-            <p className="muted">
-              {isTask ? "Задач в этом списке пока нет." : "Пока нет заметок."}
+          {!loading && !error && !page.items.length && !filteredDrafts.length && (
+            <p className="notebook-hint">
+              {query
+                ? "Ничего не найдено."
+                : isTask
+                  ? "В этом списке пока нет задач."
+                  : "Пока нет заметок."}
             </p>
           )}
           {page.nextOffset !== null && (
@@ -968,282 +1037,282 @@ function NotebookEditor({
         >
           {!edit ? (
             <div className="notebook-empty">
-              <Icon name="file" size={40} />
-              <p>{isTask ? "Что нужно сделать дальше?" : "Идеи, решения и контекст проектов."}</p>
-              <button type="button" className="primary" onClick={create}>
+              <Icon name={isTask ? "check" : "file"} size={32} />
+              <h2>
+                {page.items.length || filteredDrafts.length
+                  ? isTask
+                    ? "Выбери задачу"
+                    : "Выбери заметку"
+                  : isTask
+                    ? "Что нужно сделать?"
+                    : "Что важно запомнить?"}
+              </h2>
+              {target && <p>В новую запись добавится ссылка «{target.title}».</p>}
+              <button type="button" className="primary" disabled={busy} onClick={create}>
                 {isTask ? "Создать задачу" : "Создать заметку"}
               </button>
             </div>
           ) : (
             <>
-              <div className="notebook-editor-tools">
-                <button
-                  type="button"
-                  className="icon-button notebook-back"
+              <div className="notebook-document" key={edit.id} ref={watchNotebookDocument}>
+                <input
+                  className="notebook-title"
+                  aria-label={labels.name}
+                  placeholder={labels.name}
+                  required
+                  maxLength={120}
+                  value={edit.title}
                   disabled={busy}
-                  aria-label={isTask ? "К списку задач" : "К списку заметок"}
-                  onClick={() => {
-                    generation.current++;
-                    setEdit(null);
-                    setConflict(null);
-                    setConfirmDelete(false);
-                    setError("");
-                  }}
-                >
-                  <Icon name="back" />
-                </button>
-                <select
-                  aria-label={isTask ? "Проект задачи" : "Проект заметки"}
-                  disabled={busy}
-                  value={notebookKey(edit.scope)}
-                  onChange={(e) => change({ scope: scopes.get(e.target.value) ?? null })}
-                >
-                  {orderedScopes.map(([key, s]) => (
-                    <option key={key} value={key}>
-                      {isTask ? projectLabel(s) : s?.name || "Общая заметка"}
-                    </option>
-                  ))}
-                </select>
-                {!edit.revision && <WorkspaceAudience value={audience} disabled={busy} />}
-                <CopyButton
-                  text={edit.body}
-                  label={isTask ? "Копировать задачу" : "Копировать заметку"}
+                  onChange={(e) => change({ title: e.target.value })}
                 />
-                <button
-                  type="button"
-                  className="icon-button"
-                  disabled={busy || !edit.revision}
-                  aria-label={isTask ? "Закрепить задачу" : "Закрепить заметку"}
-                  onClick={() =>
-                    void pin(
-                      {
-                        client: edit.scope?.client ?? "codex",
-                        kind: isTask ? "task" : "note",
-                        id: edit.id,
-                        title: edit.title,
-                      },
-                      edit.scope,
-                    )
-                  }
-                >
-                  <Icon name="pin" />
-                </button>
-              </div>
-              <input
-                className="notebook-title"
-                aria-label={isTask ? "Название задачи" : "Название заметки"}
-                placeholder="Название"
-                maxLength={120}
-                value={edit.title}
-                disabled={busy}
-                onChange={(e) => change({ title: e.target.value })}
-              />
-              {isTask && (
-                <div className="task-fields">
-                  <label>
-                    Статус
-                    <select
-                      aria-label="Статус задачи"
-                      value={edit.status ?? "todo"}
-                      disabled={busy}
-                      onChange={(e) => change({ status: e.target.value as TaskFields["status"] })}
-                    >
-                      <option value="todo">Открыта</option>
-                      <option value="doing">В работе</option>
-                      <option value="blocked">Заблокировано</option>
-                      <option value="done">Выполнено</option>
-                    </select>
-                  </label>
-                  <label>
-                    Приоритет
-                    <select
-                      aria-label="Приоритет задачи"
-                      value={edit.priority ?? 1}
-                      disabled={busy}
-                      onChange={(e) => change({ priority: Number(e.target.value) })}
-                    >
-                      <option value={0}>Низкий</option>
-                      <option value={1}>Обычный</option>
-                      <option value={2}>Высокий</option>
-                    </select>
-                  </label>
-                  <label>
-                    До
-                    <input
-                      type="date"
-                      aria-label="Срок задачи"
-                      value={edit.dueAt ?? ""}
-                      disabled={busy}
-                      onChange={(e) => change({ dueAt: e.target.value || null })}
-                    />
-                  </label>
+                <div className="notebook-assignment">
+                  <WorkspaceProjectFilter
+                    label={isTask ? "Проект задачи" : "Проект заметки"}
+                    value={notebookKey(edit.scope)}
+                    choices={projectChoices}
+                    disabled={busy}
+                    onChange={(key) => change({ scope: scopes.get(key) ?? null })}
+                    onMore={moreProjects}
+                  />
+                  {!edit.revision && <WorkspaceAudience value={audience} disabled={busy} />}
                 </div>
-              )}
-              {!isTask && edit.source && (
-                <details className="note-source-card">
-                  <summary>
-                    <Icon name="chat" size={16} />{" "}
-                    {edit.source.target.client === "gpt" ? "GPT" : "Codex"} ·{" "}
-                    {edit.source.role === "user" ? "Вы" : "Ответ"}{" "}
-                    <time>{new Date(edit.source.savedAt).toLocaleDateString()}</time>
-                  </summary>
-                  <pre>{edit.source.text}</pre>
+                {isTask && (
+                  <div className="task-fields">
+                    <label>
+                      Статус
+                      <select
+                        aria-label="Статус задачи"
+                        value={edit.status ?? "todo"}
+                        disabled={busy}
+                        onChange={(e) => change({ status: e.target.value as TaskFields["status"] })}
+                      >
+                        <option value="todo">Открыта</option>
+                        <option value="doing">В работе</option>
+                        <option value="blocked">Заблокировано</option>
+                        <option value="done">Выполнено</option>
+                      </select>
+                    </label>
+                    <label>
+                      Приоритет
+                      <select
+                        aria-label="Приоритет задачи"
+                        value={edit.priority ?? 1}
+                        disabled={busy}
+                        onChange={(e) => change({ priority: Number(e.target.value) })}
+                      >
+                        <option value={0}>Низкий</option>
+                        <option value={1}>Обычный</option>
+                        <option value={2}>Высокий</option>
+                      </select>
+                    </label>
+                    <label>
+                      Срок
+                      <input
+                        type="date"
+                        aria-label="Срок задачи"
+                        value={edit.dueAt ?? ""}
+                        disabled={busy}
+                        onChange={(e) => change({ dueAt: e.target.value || null })}
+                      />
+                    </label>
+                  </div>
+                )}
+                {!isTask && source && (
+                  <details className="note-source-card">
+                    <summary>
+                      <Icon name="chat" size={16} />
+                      <span>
+                        Источник · {source.target.client === "gpt" ? "GPT" : "Codex"} ·{" "}
+                        {source.role === "user" ? "Вы" : "Ответ"}
+                      </span>
+                      <time>{new Date(source.savedAt).toLocaleDateString("ru")}</time>
+                      <Icon name="chevron" size={16} />
+                    </summary>
+                    <pre>{source.text}</pre>
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={busy}
+                      onClick={() => void open(source.target)}
+                    >
+                      Открыть источник
+                    </button>
+                  </details>
+                )}
+                <div className="notebook-mode">
+                  <button type="button" aria-pressed={!preview} onClick={() => setPreview(false)}>
+                    Текст
+                  </button>
+                  <button type="button" aria-pressed={preview} onClick={() => setPreview(true)}>
+                    Просмотр
+                  </button>
+                  <CopyButton
+                    text={edit.body}
+                    label={isTask ? "Копировать задачу" : "Копировать заметку"}
+                  />
                   <button
                     type="button"
-                    className="secondary"
-                    onClick={() => void open(edit.source!.target)}
+                    className="icon-button"
+                    disabled={busy || !edit.revision}
+                    aria-label={labels.pin}
+                    title={edit.revision ? labels.pin : "Сначала сохрани запись"}
+                    onClick={() =>
+                      void pin(
+                        {
+                          client: edit.scope?.client ?? "codex",
+                          kind: isTask ? "task" : "note",
+                          id: edit.id,
+                          title: edit.title,
+                        },
+                        edit.scope,
+                      )
+                    }
                   >
-                    Открыть источник
+                    <Icon name="pin" />
                   </button>
-                </details>
-              )}
-              <div className="notebook-mode">
-                <button type="button" aria-pressed={!preview} onClick={() => setPreview(false)}>
-                  Текст
-                </button>
-                <button type="button" aria-pressed={preview} onClick={() => setPreview(true)}>
-                  Просмотр
-                </button>
-                <span className="muted">{dirty ? "Черновик" : "Сохранено"}</span>
-              </div>
-              {preview ? (
-                <div className="notebook-markdown">
-                  <Markdown
-                    remarkPlugins={[remarkGfm]}
-                    components={{
-                      pre: CollapsibleCode,
-                      table: MarkdownTable,
-                      img: ({ alt }) => <span>{alt || "Изображение"}</span>,
-                      a: ({ href, children }) => (
-                        <a href={href} target="_blank" rel="noopener noreferrer">
-                          {children}
-                        </a>
-                      ),
-                    }}
-                  >
-                    {edit.body || (isTask ? "*Без описания*" : "*Пустая заметка*")}
-                  </Markdown>
                 </div>
-              ) : (
+                {preview && (
+                  <div className="notebook-markdown">
+                    <Markdown
+                      remarkPlugins={[remarkGfm]}
+                      components={{
+                        pre: CollapsibleCode,
+                        table: MarkdownTable,
+                        img: ({ alt }) => <span>{alt || "Изображение"}</span>,
+                        a: ({ href, children }) => (
+                          <a href={href} target="_blank" rel="noopener noreferrer">
+                            {children}
+                          </a>
+                        ),
+                      }}
+                    >
+                      {edit.body || (isTask ? "*Без описания*" : "*Пустая заметка*")}
+                    </Markdown>
+                  </div>
+                )}
                 <AutoTextarea
+                  hidden={preview}
                   className="notebook-body"
                   aria-label={isTask ? "Описание задачи" : "Текст заметки"}
-                  placeholder="Запиши важное…"
+                  placeholder={isTask ? "Что нужно сделать?" : "Текст заметки…"}
                   maxLength={65536}
                   value={edit.body}
                   disabled={busy}
                   onChange={(e) => change({ body: e.target.value })}
                 />
-              )}
-              <div className="notebook-links">
-                {edit.links.map((link, i) => (
-                  <div key={`${link.kind}:${link.id}`}>
-                    <button type="button" disabled={busy} onClick={() => void open(link)}>
-                      <Icon name="chevron" size={14} />
-                      {link.title}
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-button"
-                      disabled={busy}
-                      aria-label={`Убрать из заметки: ${link.title}`}
-                      onClick={() => change({ links: edit.links.filter((_, n) => n !== i) })}
-                    >
-                      <Icon name="close" size={14} />
-                    </button>
+                {(edit.links.length > 0 || linkToAdd) && (
+                  <div className="notebook-links">
+                    {edit.links.map((link, i) => (
+                      <div key={notebookLinkKey(link)}>
+                        <button type="button" disabled={busy} onClick={() => void open(link)}>
+                          <Icon name="link" size={16} />
+                          <span>{link.title}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-button"
+                          disabled={busy}
+                          aria-label={`Убрать из ${isTask ? "задачи" : "заметки"}: ${link.title}`}
+                          onClick={() => change({ links: edit.links.filter((_, n) => n !== i) })}
+                        >
+                          <Icon name="close" size={14} />
+                        </button>
+                      </div>
+                    ))}
+                    {linkToAdd && (
+                      <button
+                        type="button"
+                        className="secondary notebook-context"
+                        disabled={busy}
+                        onClick={() => change({ links: [...edit.links, cleanTarget(linkToAdd)] })}
+                      >
+                        <Icon name="plus" size={17} />
+                        <span>
+                          Добавить ссылку<small title={linkToAdd.title}>{linkToAdd.title}</small>
+                        </span>
+                      </button>
+                    )}
                   </div>
-                ))}
-                {request.target &&
-                  edit.links.length < 8 &&
-                  !edit.links.some(
-                    (t) => t.id === request.target?.id && t.kind === request.target.kind,
-                  ) && (
-                    <button
-                      type="button"
-                      className="secondary notebook-context"
-                      disabled={busy}
-                      onClick={() =>
-                        change({ links: [...edit.links, cleanTarget(request.target!)] })
-                      }
-                    >
-                      <span>
-                        Добавить ссылку<small>{request.target.title}</small>
-                      </span>
-                    </button>
-                  )}
+                )}
+                {(conflict || deleted) && (
+                  <div ref={recovery} className="notebook-recovery">
+                    {conflict && (
+                      <div className="notice notebook-conflict" role="alert">
+                        <p>На сервере есть другая версия.</p>
+                        <details>
+                          <summary>Посмотреть версию с другого устройства</summary>
+                          <strong>{conflict.title}</strong>
+                          <pre>{conflict.body}</pre>
+                        </details>
+                        <button
+                          type="button"
+                          className="secondary"
+                          disabled={busy}
+                          onClick={() => void save(conflict.revision)}
+                        >
+                          Сохранить мой вариант
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary"
+                          disabled={busy}
+                          onClick={() => void save(undefined, true)}
+                        >
+                          Сохранить как новую
+                        </button>
+                      </div>
+                    )}
+                    {deleted && (
+                      <button
+                        type="button"
+                        className="primary"
+                        disabled={busy}
+                        onClick={() => void save(undefined, true)}
+                      >
+                        Сохранить как новую
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
-              {conflict && (
-                <div className="notice notebook-conflict" role="alert">
-                  <p>На сервере есть другая версия.</p>
-                  <details>
-                    <summary>Посмотреть версию с другого устройства</summary>
-                    <strong>{conflict.title}</strong>
-                    <pre>{conflict.body}</pre>
-                  </details>
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={busy}
-                    onClick={() => void save(conflict.revision)}
-                  >
-                    Сохранить мой вариант
-                  </button>
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={busy}
-                    onClick={() => void save(undefined, true)}
-                  >
-                    Сохранить как новую
-                  </button>
-                </div>
-              )}
-              {deleted && (
-                <button
-                  type="button"
-                  className="primary"
-                  disabled={busy}
-                  onClick={() => void save(undefined, true)}
-                >
-                  Сохранить как новую
-                </button>
-              )}
               {confirmDelete ? (
-                <div className="notice" role="alert">
+                <div className="notice notebook-delete" role="alert">
                   <p>
                     Удалить {edit.revision ? (isTask ? "задачу" : "заметку") : "черновик"} «
                     {edit.title || "Без названия"}
                     »?
                   </p>
-                  <button
-                    type="button"
-                    className="secondary"
-                    disabled={busy}
-                    onClick={() => setConfirmDelete(false)}
-                  >
-                    Отмена
-                  </button>
-                  <button
-                    type="button"
-                    className="danger"
-                    disabled={busy}
-                    onClick={() =>
-                      void operation(async () => {
-                        const id = edit.id;
-                        if (edit.revision)
-                          await api(`${base}/${id}`, {
-                            method: "DELETE",
-                            body: { revision: edit.revision, confirm: true },
-                          });
-                        forget(id);
-                        setEdit(null);
-                        setConfirmDelete(false);
-                        setRevision((v) => v + 1);
-                      })
-                    }
-                  >
-                    Удалить
-                  </button>
+                  <div>
+                    <button
+                      type="button"
+                      className="secondary"
+                      disabled={busy}
+                      onClick={() => setConfirmDelete(false)}
+                    >
+                      Отмена
+                    </button>
+                    <button
+                      type="button"
+                      className="danger"
+                      disabled={busy}
+                      onClick={() =>
+                        void operation(async () => {
+                          const id = edit.id;
+                          if (edit.revision)
+                            await api(`${base}/${id}`, {
+                              method: "DELETE",
+                              body: { revision: edit.revision, confirm: true },
+                            });
+                          forget(id);
+                          setEdit(null);
+                          setConfirmDelete(false);
+                          setRevision((v) => v + 1);
+                        })
+                      }
+                    >
+                      Удалить
+                    </button>
+                  </div>
                 </div>
               ) : (
                 <footer className="notebook-save">
@@ -1251,24 +1320,34 @@ function NotebookEditor({
                     type="button"
                     className="icon-button danger"
                     disabled={busy}
-                    aria-label={isTask ? "Удалить задачу" : "Удалить заметку"}
+                    aria-label={labels.remove}
+                    title={edit.revision ? labels.remove : "Удалить черновик"}
                     onClick={() => setConfirmDelete(true)}
                   >
                     <Icon name="trash" />
                   </button>
-                  {edit.savedAt && (
-                    <small
-                      className="notebook-times"
-                      title={`Создана: ${new Date(edit.createdAt ?? edit.savedAt).toLocaleString("ru")}`}
-                    >
-                      {new Date(edit.savedAt).toLocaleString("ru", {
-                        day: "numeric",
-                        month: "short",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                    </small>
-                  )}
+                  <div className="notebook-save-info">
+                    <span className="notebook-status" role="status">
+                      {status || (dirty ? "Черновик" : "Сохранено")}
+                    </span>
+                    {dirty && status ? (
+                      <small>Черновик</small>
+                    ) : (
+                      edit.savedAt && (
+                        <small
+                          className="notebook-times"
+                          title={`Создана: ${new Date(edit.createdAt ?? edit.savedAt).toLocaleString("ru")}`}
+                        >
+                          {new Date(edit.savedAt).toLocaleString("ru", {
+                            day: "numeric",
+                            month: "short",
+                            hour: "2-digit",
+                            minute: "2-digit",
+                          })}
+                        </small>
+                      )
+                    )}
+                  </div>
                   <button
                     type="button"
                     className="primary"

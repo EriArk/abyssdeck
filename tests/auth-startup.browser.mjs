@@ -137,6 +137,12 @@ for (const [engine, type] of [
       }
     }
     await loginPage.setViewportSize({ width: 390, height: 844 });
+    const password = loginPage.getByLabel("Пароль", { exact: true });
+    await expect(password).toHaveAttribute("type", "password");
+    await loginPage.getByRole("button", { name: "Показать пароль" }).click();
+    await expect(password).toHaveAttribute("type", "text");
+    await loginPage.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+    await expect(password).toHaveAttribute("type", "password");
     await loginPage.getByLabel("Логин", { exact: true }).fill("owner");
     await loginPage.getByLabel("Пароль", { exact: true }).fill(f.password);
     await loginPage.getByRole("button", { name: "Войти", exact: true }).click();

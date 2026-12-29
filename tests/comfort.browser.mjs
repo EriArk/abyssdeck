@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium, expect, webkit } from "@playwright/test";
 import { handoffFixture } from "./handoff-fixture.mjs";
+import { visitSetting } from "./settings-page.fixture.mjs";
 
 const engine = process.env.BROWSER ?? "chromium",
   origin = "http://127.0.0.1:18946";
@@ -287,7 +288,7 @@ try {
   await palette.getByRole("combobox").fill("Настройки");
   await page.keyboard.press("Enter");
   const settings = page.getByRole("dialog", { name: "Настройки", exact: true });
-  await settings.locator('[data-category="appearance"]').click();
+  await visitSetting(page, "Текст и масштаб");
   const scale = settings.getByRole("region", { name: "Размер текста и интерфейса" }),
     text = scale.getByRole("group", { name: "Текст", exact: true }),
     ui = scale.getByRole("group", { name: "Интерфейс", exact: true });

@@ -1,6 +1,10 @@
 import type { CSSProperties } from "react";
 
 const paths: Record<string, string[]> = {
+  eye: ["M2 12s3.7-7 10-7 10 7 10 7-3.7 7-10 7S2 12 2 12Z", "M15 12a3 3 0 1 0-6 0 3 3 0 1 0 6 0Z"],
+  hide: [
+    "M3 3l18 18M9.7 5.3Q10.8 5 12 5c6.3 0 10 7 10 7a20 20 0 0 1-3.1 4M6.5 6.8A20 20 0 0 0 2 12s3.7 7 10 7a10 10 0 0 0 5.5-1.8M9.9 9.9a3 3 0 0 0 4.2 4.2",
+  ],
   bolt: ["M14 2 4 14h7l-1 8 10-12h-7z"],
   circle: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z"],
   minimize: ["M4 4l6 6M10 4v6H4M20 20l-6-6M14 20v-6h6"],

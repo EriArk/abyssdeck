@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { tailnetAddressSchema } from "./enrollment.js";
 import { teamLoginSchema } from "./team.js";
+import { effortKey } from "./thread-management.js";
 
 export * from "./appearance.js";
 export * from "./elicitation.js";
@@ -9,6 +10,8 @@ export * from "./gui-preview.js";
 export * from "./relays.js";
 export * from "./staging.js";
 export * from "./team.js";
+export * from "./thread-actions.js";
+export * from "./thread-management.js";
 
 import { deviceConfigSchema } from "./devices.js";
 
@@ -22,6 +25,7 @@ const machine = z
     id,
     name: z.string().min(1).max(120),
     type: z.enum(["local-linux", "ssh-windows", "ssh-linux", "server-workspace"]),
+    ownerServer: z.literal(true).optional(),
     // Omitted only for pre-team owner configurations. Enrollment always supplies roots.
     allowedProjectRoots: z.array(z.string().min(1).max(2048)).min(1).max(20).optional(),
     ssh: z
@@ -41,6 +45,12 @@ const machine = z
           .string()
           .startsWith("/")
           .max(100)
+          .regex(/^[^\0\r\n]+$/)
+          .optional(),
+        sqliteHome: z
+          .string()
+          .startsWith("/")
+          .max(1024)
           .regex(/^[^\0\r\n]+$/)
           .optional(),
         activityNode: z.string().min(1).max(1024).optional(),
@@ -184,6 +194,29 @@ export const configSchema = z
   })
   .superRefine((c, ctx) => {
     const machines = new Map(c.machines.map((m) => [m.id, m]));
+    for (const m of c.machines) {
+      if (m.ownerServer) {
+        const d = c.devices.find((v) => v.id === m.id);
+        if (
+          m.id !== "hub-host" ||
+          m.type !== "ssh-linux" ||
+          !m.codex.persistent ||
+          !m.codex.appServerSocket ||
+          !m.codex.sqliteHome ||
+          !m.allowedProjectRoots?.length ||
+          d?.platform !== "linux" ||
+          d.workspaceMachineId ||
+          !m.ssh?.configFile ||
+          m.ssh.target !== m.id ||
+          m.ssh.target !== d.ssh.target ||
+          m.ssh.configFile !== d.ssh.configFile
+        )
+          ctx.addIssue({
+            code: "custom",
+            message: "Owner server requires its existing direct device and a bounded project root",
+          });
+      }
+    }
     if (new Set(c.devices.map((d) => d.id)).size !== c.devices.length)
       ctx.addIssue({ code: "custom", message: "Duplicate device ID" });
     if (machines.size !== c.machines.length)
@@ -318,7 +351,7 @@ export const turnSettingsSchema = z
   .object({
     model: z.string().min(1).max(200),
     // The native catalog defines the levels for each model. Sessions validates membership.
-    effort: z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/),
+    effort: effortKey,
     fast: z.boolean().optional(),
     mode: z.enum(["default", "plan"]),
     access: z.enum(["workspace", "full"]).optional(),
@@ -357,6 +390,7 @@ export interface Attachment {
   createdAt: string;
 }
 
+export * from "./codex-statistics.js";
 export * from "./delivery.js";
 export type {
   GptConversation,

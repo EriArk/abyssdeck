@@ -1,7 +1,7 @@
-import type { GptProgress as Progress, GptFile } from "@codex-web/shared";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Icon } from "./icons";
+import type { GptFile, GptProgress as Progress } from "@codex-web/shared";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { GptMessageText } from "./GptMessageText";
+import { Icon } from "./icons";
 
 const actionIcons = {
   search: "search",
@@ -68,6 +68,8 @@ export function GptProgress({
   live?: Progress[];
 }) {
   const [open, setOpen] = useState(false);
+  const progressId = useId();
+  const labelId = `${progressId}-label`;
   const details = useRef<HTMLElement>(null);
   const following = useRef(true);
   const visible = live?.length
@@ -90,7 +92,10 @@ export function GptProgress({
           type="button"
           className="gpt-progress-toggle"
           aria-expanded={open}
+          aria-controls={open ? progressId : undefined}
+          aria-describedby={running ? labelId : undefined}
           aria-label={running ? "Ход ответа GPT" : "Этапы ответа"}
+          title={text}
           onClick={() => {
             following.current = true;
             setOpen((value) => !value);
@@ -98,7 +103,7 @@ export function GptProgress({
         >
           {running ? <span className="spinner" /> : <Icon name="check" size={16} />}
           {latest?.activity && <Icon name={actionIcons[latest.activity]} size={17} />}
-          <span>{text}</span>
+          <span id={labelId}>{text}</span>
           <Icon name="chevron" size={16} />
         </button>
         {onStop && (
@@ -106,6 +111,7 @@ export function GptProgress({
             type="button"
             className="icon-button"
             aria-label="Остановить GPT"
+            title="Остановить GPT"
             onClick={onStop}
           >
             <Icon name="stop" />
@@ -114,6 +120,7 @@ export function GptProgress({
       </div>
       {open && (
         <section
+          id={progressId}
           ref={details}
           className="gpt-progress-details"
           aria-label="Этапы GPT"

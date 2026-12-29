@@ -30,32 +30,54 @@ export function UsageLimitsProvider({
   children: ReactNode;
 }) {
   const [snapshots, setSnapshots] = useState<Record<string, Snapshot>>({});
-  const requests = useRef(new Map<string, AbortController>());
+  const requests = useRef(
+    new Map<string, { controller: AbortController; stale: boolean; done: Promise<void> }>(),
+  );
   const active = useRef(new Set<string>());
   const machineIds = JSON.stringify(machines.map((m) => m.id).sort());
-  const refresh = useCallback(async (machineId: string) => {
-    if (!active.current.has(machineId) || document.visibilityState === "hidden") return;
-    if (requests.current.has(machineId)) return;
-    const controller = new AbortController();
-    requests.current.set(machineId, controller);
-    try {
-      const data = await api<UsageLimitsData>(`/machines/${encodeURIComponent(machineId)}/limits`, {
-        signal: controller.signal,
-      });
-      if (!controller.signal.aborted && active.current.has(machineId))
-        setSnapshots((old) => ({
-          ...old,
-          [machineId]: { data, message: data.available ? "" : "Данные пока недоступны." },
-        }));
-    } catch (e) {
-      if (!controller.signal.aborted && active.current.has(machineId))
-        setSnapshots((old) => ({
-          ...old,
-          [machineId]: { data: old[machineId]?.data ?? empty, message: messageOf(e) },
-        }));
-    } finally {
-      if (requests.current.get(machineId) === controller) requests.current.delete(machineId);
+  const refresh = useCallback((machineId: string, invalidate = true) => {
+    const visible = () => active.current.has(machineId) && document.visibilityState !== "hidden";
+    if (!visible()) return Promise.resolve();
+    const current = requests.current.get(machineId);
+    if (current) {
+      // A usage event or manual refresh can arrive after the server sampled
+      // the limits. Coalesce those events into one subsequent read. A timer
+      // tick just joins the pending request, even on a slow connection.
+      if (invalidate) current.stale = true;
+      return current.done;
     }
+    const controller = new AbortController();
+    const request = { controller, stale: false, done: Promise.resolve() };
+    requests.current.set(machineId, request);
+    request.done = (async () => {
+      try {
+        do {
+          request.stale = false;
+          try {
+            const data = await api<UsageLimitsData>(
+              `/machines/${encodeURIComponent(machineId)}/limits`,
+              {
+                signal: controller.signal,
+              },
+            );
+            if (!controller.signal.aborted && visible() && !request.stale)
+              setSnapshots((old) => ({
+                ...old,
+                [machineId]: { data, message: data.available ? "" : "Данные пока недоступны." },
+              }));
+          } catch (e) {
+            if (!controller.signal.aborted && visible() && !request.stale)
+              setSnapshots((old) => ({
+                ...old,
+                [machineId]: { data: old[machineId]?.data ?? empty, message: messageOf(e) },
+              }));
+          }
+        } while (request.stale && visible() && !controller.signal.aborted);
+      } finally {
+        if (requests.current.get(machineId) === request) requests.current.delete(machineId);
+      }
+    })();
+    return request.done;
   }, []);
   useEffect(() => {
     const ids: string[] = JSON.parse(machineIds);
@@ -64,8 +86,8 @@ export function UsageLimitsProvider({
       Object.fromEntries(Object.entries(old).filter(([id]) => ids.includes(id))),
     );
     if (!open) return;
-    const changed = () => {
-      for (const id of ids) void refresh(id);
+    const changed = (event?: Event) => {
+      for (const id of ids) void refresh(id, !!event);
     };
     changed();
     const timer = setInterval(changed, 60000);
@@ -73,7 +95,7 @@ export function UsageLimitsProvider({
     window.addEventListener("codex-usage-changed", changed);
     return () => {
       active.current.clear();
-      for (const controller of requests.current.values()) controller.abort();
+      for (const { controller } of requests.current.values()) controller.abort();
       requests.current.clear();
       clearInterval(timer);
       document.removeEventListener("visibilitychange", changed);

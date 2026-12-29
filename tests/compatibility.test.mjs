@@ -46,7 +46,7 @@ class Rpc extends EventEmitter {
     this.closed = true;
   }
 }
-test("unsupported optional Plan/config do not prevent Work; unknown versions are explicit and unsupported selections never send", async () => {
+test("unsupported optional Plan/config do not prevent Work; versions remain visible without compatibility warnings and unsupported selections never send", async () => {
   const store = new Store(":memory:"),
     rpc = new Rpc(),
     sessions = new Sessions(config, store, () => rpc);
@@ -56,7 +56,10 @@ test("unsupported optional Plan/config do not prevent Work; unknown versions are
     const caps = await sessions.capabilities("p");
     assert.deepEqual(caps.modes, ["default"]);
     assert.equal(caps.serverVersion, "0.154.0");
-    assert.equal(caps.warnings.length, 3);
+    assert.deepEqual(caps.warnings.sort(), [
+      "Планирование недоступно в установленном Codex.",
+      "Чтение настроек модели недоступно в установленном Codex.",
+    ]);
     const t = await sessions.create("p", "Compatibility");
     await assert.rejects(sessions.startTurn(t.id, "Plan", { ...caps.defaults, mode: "plan" }), {
       code: "MODE_UNAVAILABLE",

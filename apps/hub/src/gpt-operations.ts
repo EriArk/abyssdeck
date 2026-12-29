@@ -16,7 +16,7 @@ export const gptOperationInput = z
     text: z.string().max(100000),
     targetMessageId: id.optional(),
     model: z.string().min(1).max(120),
-    effort: z.string().regex(/^\d$/),
+    effort: z.string().regex(/^(?:0|[1-9]\d{0,14})$/),
   })
   .strict();
 type Input = z.infer<typeof gptOperationInput>;

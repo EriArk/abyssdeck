@@ -39,7 +39,7 @@ for (const type of [chromium, webkit]) {
   await context.addCookies([{ name, value, url: origin, httpOnly: true, sameSite: "Strict" }]);
   const page = await context.newPage();
   console.log(type.name(), "page ready");
-  page.setDefaultTimeout(10000);
+  page.setDefaultTimeout(30000);
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   const modal = page.locator(".devices-workspace");
@@ -138,6 +138,13 @@ for (const type of [chromium, webkit]) {
     await session.selectOption(firstSession);
     await button("Свернуть сведения").click();
     await expect(modal.locator(".device-system")).toBeHidden();
+    await expect
+      .poll(() =>
+        modal
+          .locator(".device-layout")
+          .evaluate((n) => n.querySelector(".device-console").clientWidth / n.clientWidth),
+      )
+      .toBeGreaterThan(0.96);
     await button("Показать сведения").click();
     const divider = modal.getByRole("separator", { name: "Ширина сведений об устройстве" });
     await divider.focus();

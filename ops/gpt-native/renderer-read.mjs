@@ -21,8 +21,8 @@ export async function nativeRead(request, load = () => nativeModule(), runtime =
      (request.before != null && !uuid(request.before)) ||
      (request.messageId != null && (typeof request.messageId !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(request.messageId) || request.before != null)))) fail('INVALID_REQUEST');
  if(request.operation==='readPublicPresentation'&&!uuid(request.messageId))fail('INVALID_REQUEST');
- const build = runtime.electronBridge?.getSentryInitOptions?.().appVersion;
- if (!['26.915.31945','26.928.31416','26.1007.21434'].includes(build)) fail('UNSUPPORTED_BUILD');
+ const build = runtime.electronBridge?.getSentryInitOptions?.()?.appVersion ?? runtime.electronBridge?.sentryInitOptions?.appVersion;
+ if (!['26.915.31945','26.928.31416','26.1007.21434','26.1218.51550'].includes(build)) fail('UNSUPPORTED_BUILD');
  if(['readProject','readProjectConversations'].includes(request.operation)&&!projectId(request.projectId))fail('INVALID_PROJECT');
  if(request.cursor!=null&&(typeof request.cursor!=='string'||request.cursor.length>4000))fail('INVALID_CURSOR');
  if(request.projectId!=null&&!projectId(request.projectId))fail('INVALID_PROJECT');
@@ -146,18 +146,44 @@ export async function nativeRead(request, load = () => nativeModule(), runtime =
   if ((await account()).fingerprint !== before.fingerprint) fail('ACCOUNT_CHANGED');
   const text = value => typeof value === 'string' && value.length > 0 && value.length <= 128;
   if (!Array.isArray(catalog?.versions) || !catalog.versions.length || catalog.versions.length > 32) fail('INVALID_MODELS');
-  const versions = catalog.versions.map(v => {
-   if (!text(v.id) || !text(v.display_text_for_intelligence) || typeof v.enabled !== 'boolean' ||
-       !Array.isArray(v.intelligence_presets) || !v.intelligence_presets.length || v.intelligence_presets.length > 16) fail('INVALID_MODELS');
+  // A direct model has no intelligence slider. Only the native picker can
+  // confirm this mapping. Never turn a missing/locked preset into a grant.
+  let parsed;
+  if (catalog.versions.some(v=>!v?.intelligence_presets?.length) && m.parseModels && m.modelDisabled) {
+   try { parsed=m.parseModels(catalog); } catch { /* Keep explicit presets usable. */ }
+  }
+  const versions = catalog.versions.flatMap(v => {
+   if (!text(v?.id) || v.id.length>120 || v.id.startsWith('single:') ||
+       typeof v.enabled !== 'boolean' || (v.intelligence_presets!=null && !Array.isArray(v.intelligence_presets)) ||
+       v.intelligence_presets?.length > 16) fail('INVALID_MODELS');
+   if (v.disabled===true) return [];
+   if (!v.intelligence_presets?.length) {
+    const options=parsed?.versionOptions?.filter(item=>item?.id===v.id);
+    const version=options?.length===1?options[0]:null;
+    const option=version?.options?.length===1?version.options[0]:null;
+    const slug=option?.slug;
+    if(!v.enabled || !option || version.enabled===false || version.hasIntelligencePresets!==false ||
+       option.isAvailable===false || option.thinkingEffort!=null ||
+       !text(slug) || !Array.isArray(v.slugs) || v.slugs.length!==1 || v.slugs[0]!==slug ||
+       !parsed.modelConfigBySlug?.[slug] || parsed.modelConfigBySlug[slug].isWorkModeModel ||
+       m.modelDisabled(parsed,slug))return [];
+    // The version+slug identity cannot collide with a native preset. Zero is
+    // a local picker key only. The actual request always carries null effort.
+    const id='single:'+encodeURIComponent(v.id)+':'+encodeURIComponent(slug);
+    const label=version.label??v.display_text_for_intelligence;
+    if(id.length>120 || !text(label) || label.length>120) return [];
+    return [{id,label,enabled:true,presets:[{id:0,label:'По умолчанию',model:slug,effort:null,available:true}]}];
+   }
+   if(!text(v.display_text_for_intelligence)||v.display_text_for_intelligence.length>120)fail('INVALID_MODELS');
    const presets = v.intelligence_presets.map(p => {
-    if (!Number.isSafeInteger(p.id) || p.id < 0 || !text(p.title) || !text(p.model_slug) ||
+    if (!Number.isSafeInteger(p?.id) || p.id < 0 || !text(p.title) || p.title.length>120 || !text(p.model_slug) ||
         (p.thinking_effort != null && !text(p.thinking_effort)) || !['available','locked'].includes(p.preset_type)) fail('INVALID_MODELS');
     return {id:p.id,label:p.title,model:p.model_slug,effort:p.thinking_effort ?? null,available:p.preset_type === 'available'};
    });
    if (new Set(presets.map(p=>p.id)).size !== presets.length) fail('INVALID_MODELS');
    return {id:v.id,label:v.display_text_for_intelligence,enabled:v.enabled,presets};
   });
-  if (new Set(versions.map(v=>v.id)).size !== versions.length || new Set(versions.map(v=>v.label)).size !== versions.length) fail('INVALID_MODELS');
+  if (!versions.length || new Set(versions.map(v=>v.id)).size !== versions.length || new Set(versions.map(v=>v.label)).size !== versions.length) fail('INVALID_MODELS');
   return {versions};
  }
  // Share canonical history between visible paging and receipt reconciliation.

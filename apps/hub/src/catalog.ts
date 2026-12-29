@@ -3,10 +3,12 @@ import { join, posix, win32 } from "node:path";
 import { type CodexClient, codexImageSources } from "@codex-web/codex";
 import { assertProjectRoot, projectPathAllowed, verifyProjectRoot } from "@codex-web/machines";
 import {
+  type ChatSection,
   chatQuestions,
   type HubConfig,
   HubError,
   type MachineConfig,
+  type ManagementResult,
   type ProjectConfig,
   turnSettingsSchema,
 } from "@codex-web/shared";
@@ -19,6 +21,7 @@ import { type EntityAction, Library } from "./library.js";
 import { displayUserText, NativeImages, nativeImageMessageId } from "./nativeImages.js";
 import { Previews } from "./previews.js";
 import type { MessageRecord, Store, ThreadRecord } from "./store.js";
+import { chatSection } from "./thread-management.js";
 import { visibleCodexThreadSql } from "./thread-visibility.js";
 
 const obj = (v: unknown): Record<string, unknown> =>
@@ -148,8 +151,48 @@ export class Catalog {
     await this.verifyThreadRoot(thread);
     return this.fetchHistory(thread, before, undefined, true);
   }
-  private refreshed = 0;
-  private refreshing?: Promise<void>;
+  private refreshed = new Map<string, number>();
+  private refreshing = new Map<string, Promise<void>>();
+  // Sections belong to the native account. Rebuild this projection from the
+  // normal catalog reads, without adding a second background synchronizer.
+  private readonly forkOrigins = new Map<
+    string,
+    { machine: string; source: string; parent: string }
+  >();
+  setForkOrigin(t: ThreadRecord, machine: string, parent: unknown) {
+    if (typeof parent === "string" && parent.length > 0 && parent !== t.codexThreadId)
+      this.forkOrigins.set(t.id, { machine, source: t.codexThreadId, parent });
+    else this.forkOrigins.delete(t.id);
+  }
+  forkOrigin(t: ThreadRecord, machine: string) {
+    const origin = this.forkOrigins.get(t.id);
+    return origin?.source === t.codexThreadId && origin.machine === machine
+      ? origin.parent
+      : undefined;
+  }
+  private nativeSections = new Map<
+    string,
+    { machine: string; source: string; section: ChatSection }
+  >();
+  section(t: ThreadRecord, machine: string) {
+    const source = this.nativeSections.get(t.id);
+    return t.historyMode !== "saved" &&
+      source?.machine === machine &&
+      source.source === t.codexThreadId
+      ? source.section
+      : undefined;
+  }
+  setSection(t: ThreadRecord, machine: string, section?: ChatSection | null) {
+    if (!section) this.nativeSections.delete(t.id);
+    else this.nativeSections.set(t.id, { machine, source: t.codexThreadId, section });
+  }
+  updateSection(t: ThreadRecord, machine: string, request: ManagementResult) {
+    if (request.kind === "move") this.setSection(t, machine, request.section);
+    if (request.kind === "renameSection" && request.section)
+      for (const row of this.nativeSections.values())
+        if (row.machine === machine && row.section.id === request.section.id)
+          row.section = request.section;
+  }
   private threadRefresh = new Map<string, { at: number; pending?: Promise<void> }>();
   private pages = new Map<string, { until: number; value: Promise<HistoryPage> }>();
   private directoryChecks = new Map<string, { until: number; value: Promise<boolean> }>();
@@ -355,83 +398,91 @@ export class Catalog {
       .run(id, machine.id, sourceId, JSON.stringify(project));
     return project;
   }
-  async refresh(force = false): Promise<void> {
-    if (this.refreshing) return this.refreshing;
-    if (!force && this.refreshed && Date.now() - this.refreshed < 60000) return;
-    this.refreshing = (async () => {
-      for (const machine of this.config.machines.filter((m) => m.codex.enabled !== false)) {
-        try {
-          const rpc = await this.connect(machine.id);
-          let cursor: unknown;
-          const found = new Set<string>();
-          let complete = false;
-          for (let n = 0; n < 20; n++) {
-            const page = await rpc.request("project/list", {
-              limit: 100,
-              ...(cursor ? { cursor } : {}),
-            });
-            if (!Array.isArray(page.data)) throw new Error("Invalid project catalog");
-            for (const project of array(page.data)) {
-              const saved = await this.saveProject(machine, project);
-              if (saved) found.add(saved.sourceId ?? "");
-            }
-            cursor = page.nextCursor;
-            if (!cursor) {
-              complete = true;
-              break;
-            }
+  async refresh(force = false, machineId?: string): Promise<void> {
+    await Promise.all(
+      this.config.machines
+        .filter((m) => m.codex.enabled !== false && (!machineId || m.id === machineId))
+        .map((machine) => this.refreshMachine(machine, force)),
+    );
+  }
+  private async refreshMachine(machine: MachineConfig, force: boolean): Promise<void> {
+    const previous = this.refreshing.get(machine.id);
+    if (previous) return previous;
+    const last = this.refreshed.get(machine.id);
+    if (!force && last && Date.now() - last < 60000) return;
+    const pending = (async () => {
+      try {
+        const rpc = await this.connect(machine.id);
+        let cursor: unknown;
+        const found = new Set<string>();
+        let complete = false;
+        for (let n = 0; n < 20; n++) {
+          const page = await rpc.request("project/list", {
+            limit: 100,
+            ...(cursor ? { cursor } : {}),
+          });
+          if (!Array.isArray(page.data)) throw new Error("Invalid project catalog");
+          for (const project of array(page.data)) {
+            const saved = await this.saveProject(machine, project);
+            if (saved) found.add(saved.sourceId ?? "");
           }
-          if (complete)
-            for (const row of this.store.db
-              .prepare("SELECT id,sourceId,value FROM catalog_projects WHERE machineId=?")
-              .all(machine.id)) {
-              const saved = JSON.parse(String(row.value)) as CatalogProject;
-              if (saved.recoverySourceId && !saved.sourceId) continue;
-              if (!found.has(String(row.sourceId))) {
-                if (saved.recoverySourceId) {
-                  // A confirmed complete native catalog may remove a restored
-                  // group, but its server history and Hub identity still belong
-                  // in the archive. A failed/incomplete read never does this.
-                  delete saved.sourceId;
-                  this.store.db
-                    .prepare("UPDATE catalog_projects SET value=? WHERE id=?")
-                    .run(JSON.stringify(saved), String(row.id));
-                } else {
-                  this.store.db
-                    .prepare("DELETE FROM catalog_projects WHERE id=?")
-                    .run(String(row.id));
-                }
+          cursor = page.nextCursor;
+          if (!cursor) {
+            complete = true;
+            break;
+          }
+        }
+        if (complete)
+          for (const row of this.store.db
+            .prepare("SELECT id,sourceId,value FROM catalog_projects WHERE machineId=?")
+            .all(machine.id)) {
+            const saved = JSON.parse(String(row.value)) as CatalogProject;
+            if (saved.recoverySourceId && !saved.sourceId) continue;
+            if (!found.has(String(row.sourceId))) {
+              if (saved.recoverySourceId) {
+                // A confirmed complete native catalog may remove a restored
+                // group, but its server history and Hub identity still belong
+                // in the archive. A failed/incomplete read never does this.
+                delete saved.sourceId;
+                this.store.db
+                  .prepare("UPDATE catalog_projects SET value=? WHERE id=?")
+                  .run(JSON.stringify(saved), String(row.id));
+              } else {
+                this.store.db
+                  .prepare("DELETE FROM catalog_projects WHERE id=?")
+                  .run(String(row.id));
               }
             }
-          this.projectSupport.set(machine.id, true);
+          }
+        this.projectSupport.set(machine.id, true);
+        this.errors.delete(machine.id);
+      } catch (error) {
+        if (error instanceof HubError && error.code === "CODEX_LOGIN_REQUIRED") {
+          // A connected device can still be awaiting its owner's personal login.
+          // Keep its snapshot; setup readiness belongs to that device, not a
+          // global refresh warning in every other device's working chat.
           this.errors.delete(machine.id);
-        } catch (error) {
-          if (error instanceof HubError && error.code === "CODEX_LOGIN_REQUIRED") {
-            // A connected device can still be awaiting its owner's personal login.
-            // Keep its snapshot; setup readiness belongs to that device, not a
-            // global refresh warning in every other device's working chat.
-            this.errors.delete(machine.id);
-            continue;
-          }
-          if (error instanceof HubError && error.code === "CODEX_METHOD_UNSUPPORTED") {
-            this.projectSupport.set(machine.id, false);
-            this.errors.set(
-              machine.id,
-              "Установленный Codex не поддерживает управление проектами. Настроенные проекты остаются доступны.",
-            );
-            continue;
-          }
+          return;
+        }
+        if (error instanceof HubError && error.code === "CODEX_METHOD_UNSUPPORTED") {
+          this.projectSupport.set(machine.id, false);
           this.errors.set(
             machine.id,
-            "Не удалось обновить проекты с компьютера. Сохранённый список доступен.",
+            "Установленный Codex не поддерживает управление проектами. Настроенные проекты остаются доступны.",
           );
+          return;
         }
+        this.errors.set(
+          machine.id,
+          "Не удалось обновить проекты с компьютера. Сохранённый список доступен.",
+        );
       }
-      this.refreshed = Date.now();
     })().finally(() => {
-      this.refreshing = undefined;
+      this.refreshed.set(machine.id, Date.now());
+      this.refreshing.delete(machine.id);
     });
-    return this.refreshing;
+    this.refreshing.set(machine.id, pending);
+    return pending;
   }
   isServerArchived(project: CatalogProject): boolean {
     if (!project.recoverySourceId) return false;
@@ -474,6 +525,22 @@ export class Catalog {
       });
     return this.publicProjects().find((p) => p.id === id);
   }
+  fileSearchScope(p: CatalogProject) {
+    const machine = this.machine(p.machineId);
+    const meta = this.library.get("project", p.id);
+    if (
+      !p.enabled ||
+      p.unassigned ||
+      machine.codex.enabled === false ||
+      this.isServerArchived(p) ||
+      meta?.archived ||
+      meta?.deleted
+    )
+      return;
+    return createHash("sha256")
+      .update(JSON.stringify([machine.id, p.id, p.sourceId, p.workingDirectory]))
+      .digest("hex");
+  }
   publicProjects() {
     return this.projects().map((p) => {
       const machine = this.machine(p.machineId);
@@ -481,12 +548,26 @@ export class Catalog {
         id: p.id,
         name: p.name,
         serverArchived: this.isServerArchived(p),
+        fileSearchScope: this.fileSearchScope(p),
         pinned: this.library.get("project", p.id)?.pinned === true,
         archived: this.library.get("project", p.id)?.archived === true,
         deleted: this.library.get("project", p.id)?.deleted === true,
         unassigned: p.unassigned === true,
         machineId: machine.id,
         machineName: machine.name,
+        ...(machine.ownerServer
+          ? {
+              ownerServer: true,
+              serverHome: this.config.projects.some(
+                (seed) =>
+                  seed.enabled &&
+                  seed.machineId === machine.id &&
+                  seed.id === p.id &&
+                  this.pathKey(machine, seed.workingDirectory) ===
+                    this.pathKey(machine, p.workingDirectory),
+              ),
+            }
+          : {}),
         remoteAvailable: !!machine.remote,
         workingDirectory: p.workingDirectory,
         roots: p.roots ?? [p.workingDirectory],
@@ -517,6 +598,7 @@ export class Catalog {
           id: m.id,
           name: m.name,
           type: m.type,
+          ...(m.ownerServer ? { ownerServer: true } : {}),
           projectsDirectory: m.allowedProjectRoots?.[0] ?? root,
           allowedProjectRoots: m.allowedProjectRoots,
           canCreateProjects: this.projectSupport.get(m.id) !== false,
@@ -562,7 +644,7 @@ export class Catalog {
     const machine = this.machine(machineId),
       cwd = this.absolute(machine, path);
     await verifyProjectRoot(machine, cwd, createDirectory);
-    await this.refresh();
+    await this.refresh(false, machineId);
     if (this.projectSupport.get(machineId) === false)
       throw new HubError(
         501,
@@ -582,11 +664,12 @@ export class Catalog {
     const project = await this.saveProject(machine, obj(result.project));
     if (!project)
       throw new HubError(502, "PROJECT_CREATE_FAILED", "Codex не подтвердил создание проекта");
-    this.refreshed = 0;
+    this.refreshed.delete(machineId);
     return this.activateProject(project.id);
   }
   async changeProject(id: string, action: EntityAction) {
-    if (this.refreshing) await this.refreshing;
+    const machineId = this.projects().find((p) => p.id === id)?.machineId;
+    if (machineId) await this.refreshing.get(machineId);
     const p = this.projects().find((p) => p.id === id && !p.unassigned);
     if (!p) throw new HubError(404, "PROJECT_NOT_FOUND", "Проект не найден");
     this.library.assertExists("project", id);
@@ -619,7 +702,7 @@ export class Catalog {
         .prepare("UPDATE threads SET projectId=? WHERE projectId=?")
         .run("unassigned-" + p.machineId, id);
     }
-    this.refreshed = 0;
+    this.refreshed.delete(p.machineId);
     this.store.changes.emit("navigation");
   }
   async archivedThreads(machineId: string, cursor?: string) {
@@ -761,6 +844,17 @@ export class Catalog {
       if (raw.name)
         this.store.db.prepare("UPDATE threads SET title=? WHERE id=?").run(title, thread.id);
     }
+    if (
+      Object.hasOwn(raw, "forkedFromId") &&
+      (!old || old.projectId === project.id || old.origin === "desktop")
+    ) {
+      this.setForkOrigin(thread, project.machineId, raw.forkedFromId);
+    }
+    if (
+      Object.hasOwn(raw, "section") &&
+      (!old || old.projectId === project.id || old.origin === "desktop")
+    )
+      this.setSection(thread, project.machineId, chatSection(raw.section));
     this.store.changes.emit("navigation");
     return this.store.thread(thread.id);
   }

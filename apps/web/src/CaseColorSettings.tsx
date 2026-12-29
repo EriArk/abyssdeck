@@ -50,7 +50,8 @@ export function CaseColorSettings({ theme }: { theme: Theme }) {
             aria-pressed={current === color}
             onClick={() => void select(color)}
           >
-            {current === color && <Icon name="check" size={18} />}
+            {current === color && <Icon name="check" size={16} />}
+            <span>{caseColorNames[color]}</span>
           </button>
         ))}
       </div>

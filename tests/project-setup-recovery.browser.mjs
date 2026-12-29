@@ -87,6 +87,7 @@ for (const [engine, type] of [
     await expect(wizard.getByLabel("Название проекта", { exact: true })).toHaveValue("eligen");
     await wizard.getByRole("button", { name: "Далее", exact: true }).click();
     await wizard.getByRole("button", { name: "Проверить", exact: true }).click();
+    await expect(wizard.getByRole("button", { name: "Создать проект", exact: true })).toBeEnabled();
     assert.equal(inspections.at(-1).repository.mode, "connect");
     assert.equal(applies, 0);
     for (let i = 0; i < 4; i++)
@@ -106,6 +107,9 @@ for (const [engine, type] of [
       "C:/Project/notes",
     );
     await wizard.getByRole("button", { name: "Проверить", exact: true }).click();
+    await expect(
+      wizard.getByRole("button", { name: "Подключить проект", exact: true }),
+    ).toBeEnabled();
     assert.equal(inspections.at(-1).createDirectory, false);
     assert.equal(inspections.at(-1).repository.mode, "none");
     assert.equal(applies, 0);

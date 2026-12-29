@@ -1,0 +1,906 @@
+/* Only the personal Notes and Tasks windows. Plans, reports and capture share the base styles. */
+dialog.personal-notebook {
+  container: notebook-window / size;
+  --notebook-muted: color-mix(in srgb, var(--muted) 76%, var(--ink));
+  --notebook-rule: color-mix(in srgb, var(--line) 68%, transparent);
+  --notebook-gutter: clamp(14px, 3cqi, 26px);
+}
+
+:root[data-theme] dialog.personal-notebook > .notebook-heading {
+  margin: 0;
+  padding: 2px 5px 6px 10px;
+  gap: 6px;
+}
+
+:root[data-theme] dialog.personal-notebook > .notebook-heading strong {
+  min-width: 0;
+  margin-inline-start: 3px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  letter-spacing: -0.015em;
+  font-weight: 650;
+}
+
+.personal-notebook .notebook-schedule {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 5px 8px;
+  border-radius: var(--control-curve);
+  color: var(--window-ink);
+  font-size: 14px;
+  font-weight: 550;
+  text-shadow: inherit;
+}
+
+:root[data-theme] .personal-notebook :is(.primary, .secondary) {
+  min-width: 44px;
+  border-radius: var(--control-curve);
+  font-size: 14px;
+  line-height: 1.32;
+  gap: 7px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+:root[data-theme] .personal-notebook .notebook-heading .notebook-create {
+  flex: none;
+  white-space: nowrap;
+}
+
+:root:is([data-theme="organizer"], [data-theme="classic-dark"]) dialog.personal-notebook .primary,
+:root:is([data-theme="organizer"], [data-theme="classic-dark"])
+  .personal-notebook
+  .primary:active:not(:disabled) {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--accent-ink);
+  box-shadow: none;
+}
+
+.personal-notebook > .notice {
+  max-height: min(20cqh, 7rem);
+  margin: 0 4px 6px;
+  padding: 6px 10px;
+  border-inline-start: 3px solid var(--danger);
+  overflow-wrap: anywhere;
+}
+
+.personal-notebook .notice p {
+  margin: 0;
+}
+
+/* The shared divider supplies the user's preferred width. Both panes keep their own scroll. */
+:root[data-theme] .personal-notebook .notebook-layout {
+  display: grid;
+  grid-template-columns: var(--panel-width, clamp(250px, 32%, 340px)) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  text-shadow: none;
+}
+
+:root[data-theme] .personal-notebook .notebook-list {
+  container: notebook-list / inline-size;
+  display: block;
+  min-height: 0;
+  padding: 12px;
+  background: color-mix(in srgb, var(--nav) 68%, var(--paper));
+  scroll-padding-block: 10px;
+}
+
+:root[data-theme] .personal-notebook .notebook-editor {
+  container: notebook-editor / inline-size;
+  display: flex;
+  padding: 0;
+  gap: 0;
+  background-color: var(--paper);
+}
+
+:root[data-theme] .personal-notebook .notebook-layout[data-editing="true"] .notebook-editor {
+  overflow: hidden;
+}
+
+:root[data-theme] dialog.personal-notebook .notebook-layout :is(input, select, textarea) {
+  min-width: 0;
+  border-radius: var(--control-curve);
+  font-size: max(16px, calc(16px * var(--user-text-scale, 1)));
+  line-height: 1.4;
+}
+
+:root[data-theme] dialog.personal-notebook .notebook-layout select {
+  appearance: auto;
+  text-overflow: ellipsis;
+  padding: 6px 8px;
+  background: var(--paper);
+}
+
+:root[data-theme] .personal-notebook .notebook-task-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  margin-block-end: 10px;
+}
+
+.personal-notebook .workspace-project-filter > span,
+.personal-notebook .notebook-assignment,
+.personal-notebook .task-fields {
+  color: var(--notebook-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.personal-notebook .notebook-query {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.personal-notebook .notebook-search {
+  position: relative;
+  flex: 1 1 110px;
+  min-width: 0;
+}
+
+.personal-notebook .notebook-search svg {
+  position: absolute;
+  left: 11px;
+  top: calc(50% - 8.5px);
+  color: var(--notebook-muted);
+  pointer-events: none;
+}
+
+:root[data-theme] .personal-notebook .notebook-search input[type="search"] {
+  padding: 7px 8px 7px 35px;
+  width: 100%;
+}
+
+.personal-notebook .task-filter {
+  flex: 1 1 158px;
+}
+
+.personal-notebook .notebook-context-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  margin-bottom: 10px;
+}
+
+:root[data-theme] .personal-notebook .secondary.notebook-context {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 10px;
+  text-align: start;
+  justify-content: start;
+  gap: 9px;
+  font-weight: 550;
+}
+
+.personal-notebook .notebook-context small {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.4;
+  margin-top: 2px;
+}
+
+:root[data-theme]
+  .personal-notebook
+  .notebook-context-actions
+  .notebook-context
+  + .notebook-context {
+  color: var(--ink);
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  text-shadow: none;
+}
+
+@container notebook-list (min-width: 530px) {
+  :root[data-theme] .personal-notebook .notebook-task-controls {
+    grid-template-columns: minmax(0, 4fr) minmax(280px, 5fr);
+  }
+  .personal-notebook .notebook-context-actions:has(> :nth-child(2)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container notebook-list (max-width: 228px) {
+  .personal-notebook .workspace-project-filter > span {
+    display: none;
+  }
+}
+
+/* Keep dates and source labels secondary, including on a selected row. */
+.personal-notebook .notebook-list :is(h3, .pinned-heading) {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 8px;
+  padding: 0;
+  margin: 15px 9px 5px;
+  color: var(--notebook-muted);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.01em;
+}
+
+.personal-notebook .notebook-list h3 span {
+  font-weight: 400;
+  font-size: 12px;
+}
+
+.personal-notebook .pinned-panel {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+
+.personal-notebook :is(.notebook-pin, .notebook-links > div, .notebook-row) {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border-radius: var(--control-curve);
+}
+
+.personal-notebook :is(.notebook-pin, .notebook-links > div) > button:first-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 5px 8px;
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.personal-notebook :is(.notebook-pin, .notebook-links, .task-meta, .note-source-card) svg {
+  flex: none;
+}
+
+.personal-notebook :is(.notebook-pin, .notebook-links) :where(button:first-child) svg {
+  color: var(--accent);
+}
+
+.personal-notebook .notebook-pin small {
+  display: block;
+  color: var(--notebook-muted);
+  font-size: 12px;
+}
+
+.personal-notebook .notebook-pin > :disabled:first-child {
+  opacity: 1;
+  color: var(--notebook-muted);
+}
+
+.personal-notebook .notebook-row {
+  margin: 2px 0;
+  align-items: flex-start;
+  border: 0;
+}
+
+:root[data-theme] .personal-notebook .notebook-row[data-selected="true"] {
+  background: var(--selection);
+  border-radius: var(--control-curve);
+  box-shadow:
+    inset 3px 0 var(--accent),
+    inset 0 0 0 1px var(--selection-edge);
+}
+
+.personal-notebook .notebook-row .task-complete {
+  display: inline-flex;
+  flex: none;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  color: var(--accent);
+}
+
+.personal-notebook .notebook-row .notebook-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+  padding: 10px;
+  border-radius: inherit;
+  line-height: 1.4;
+}
+
+.personal-notebook .task-complete + .notebook-entry {
+  padding-inline-start: 0;
+}
+
+.personal-notebook .notebook-entry-title,
+.personal-notebook .notebook-entry-project {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.personal-notebook :is(.notebook-entry-title b, .notebook-excerpt, .notebook-pin-title) {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.personal-notebook .notebook-entry-title b {
+  font-size: calc(15px * var(--user-text-scale, 1));
+  font-weight: 600;
+  line-height: 1.36;
+}
+
+.personal-notebook .notebook-entry-title time,
+.personal-notebook .notebook-entry-project,
+.personal-notebook .notebook-save-info small {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--notebook-muted);
+}
+
+.personal-notebook .notebook-entry-title time {
+  flex: none;
+  white-space: nowrap;
+}
+
+.personal-notebook .notebook-entry-project > span:first-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.personal-notebook .notebook-entry-project > span + span {
+  flex: none;
+  max-width: 74%;
+  text-align: end;
+}
+
+.personal-notebook :is(.notebook-excerpt, .task-meta) {
+  font-size: 13px;
+  color: var(--notebook-muted);
+}
+
+.personal-notebook .task-meta,
+.personal-notebook .task-meta time {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.personal-notebook .task-meta time {
+  gap: 4px;
+}
+
+.personal-notebook .task-meta :is(strong, [data-status="doing"]) {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.personal-notebook .task-meta :is([data-overdue="true"], [data-status="blocked"]) {
+  color: color-mix(in srgb, var(--danger) 80%, var(--ink));
+  font-weight: 550;
+}
+
+.personal-notebook .notebook-hint,
+.personal-notebook .notebook-list > .notebook-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 8px;
+  font-size: 14px;
+  color: var(--notebook-muted);
+}
+
+/* Keep the document, including its links and recovery choices, above the save controls. */
+.personal-notebook .notebook-document {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 16px var(--notebook-gutter);
+  gap: 12px;
+  scroll-padding-block: 12px;
+  overflow-wrap: anywhere;
+}
+
+.personal-notebook .notebook-document > * {
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+:root[data-theme] dialog.personal-notebook .notebook-layout input.notebook-title {
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  font-size: calc(clamp(20px, 4cqi, 25px) * var(--user-text-scale, 1));
+  border-radius: 4px;
+  box-shadow: none;
+  text-overflow: ellipsis;
+}
+
+.personal-notebook .notebook-assignment {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px 14px;
+  align-items: start;
+}
+
+.personal-notebook .notebook-assignment .workspace-project-filter,
+.personal-notebook .workspace-audience label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+  max-width: none;
+}
+
+:root[data-theme] dialog.personal-notebook .notebook-assignment select {
+  flex: 1 1 135px;
+  width: 0;
+}
+
+.personal-notebook .workspace-audience {
+  padding: 0;
+  gap: 5px;
+  min-width: 0;
+}
+
+.personal-notebook .workspace-audience :is(small, p) {
+  margin: 0;
+  color: var(--notebook-muted);
+  font-size: 13px;
+}
+
+@container notebook-editor (min-width: 580px) {
+  .personal-notebook .notebook-assignment:has(.workspace-audience) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  }
+}
+
+.personal-notebook .task-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.86fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+:root[data-theme] .personal-notebook .task-fields {
+  background: transparent;
+  box-shadow: none;
+}
+
+.personal-notebook .task-fields label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  min-width: 0;
+}
+
+.personal-notebook .task-fields :is(select, input) {
+  width: 100%;
+}
+
+:root[data-theme] .personal-notebook .task-fields input[type="date"] {
+  padding: 6px 8px;
+}
+
+@container notebook-editor (max-width: 527px) {
+  .personal-notebook .task-fields {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  }
+  .personal-notebook .task-fields label:last-child {
+    display: flex;
+    grid-column: 1 / -1;
+    gap: 10px;
+    align-items: center;
+  }
+  .personal-notebook .task-fields input {
+    flex: 1;
+  }
+}
+
+@container notebook-editor (max-width: 289px) {
+  .personal-notebook .task-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+:root[data-theme] .personal-notebook .notebook-mode {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--notebook-rule);
+  padding-bottom: 5px;
+}
+
+:root[data-theme] .personal-notebook .notebook-mode button {
+  min-width: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--control-curve);
+  background: transparent;
+  box-shadow: none;
+  color: var(--notebook-muted);
+  text-shadow: none;
+  font-size: 14px;
+}
+
+:root[data-theme] .personal-notebook .notebook-mode > button[aria-pressed] {
+  padding-inline: clamp(6px, 2cqi, 14px);
+}
+
+:root[data-theme] .personal-notebook .notebook-mode > button[aria-pressed="true"] {
+  background: var(--selection);
+  box-shadow: inset 0 0 0 1px var(--selection-edge);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.personal-notebook .notebook-mode > button:nth-child(2) {
+  margin-inline-end: auto;
+}
+
+:root[data-theme] .personal-notebook .notebook-mode [data-copy-state="copied"] button {
+  color: var(--accent);
+}
+
+:root[data-theme] dialog.personal-notebook .notebook-layout textarea.notebook-body {
+  width: 100%;
+  flex: 1 0 auto;
+  padding: 6px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
+  line-height: 1.6;
+}
+
+:root[data-theme="organizer"] dialog.personal-notebook .notebook-layout textarea.notebook-body {
+  line-height: 1.7;
+  background: repeating-linear-gradient(
+      transparent 0 calc(1.7em - 1px),
+      color-mix(in srgb, var(--line) 55%, transparent) calc(1.7em - 1px) 1.7em
+    )
+    0 6px local;
+}
+
+.personal-notebook .notebook-markdown {
+  flex: 1 0 min(13rem, 40cqh);
+  min-height: 0;
+  padding: 6px 4px;
+  line-height: 1.6;
+  font-size: calc(15px * var(--user-text-scale, 1));
+}
+
+.personal-notebook .notebook-markdown > :first-child {
+  margin-block-start: 0;
+}
+
+.personal-notebook .notebook-markdown > :last-child {
+  margin-block-end: 0;
+}
+
+.personal-notebook .notebook-markdown :is(ul, ol) {
+  padding-inline-start: 1.4em;
+}
+
+.personal-notebook .notebook-markdown input[type="checkbox"] {
+  min-height: 0;
+  width: 1em;
+  height: 1em;
+  vertical-align: middle;
+  accent-color: var(--accent);
+}
+
+.personal-notebook .notebook-markdown blockquote {
+  margin-inline: 0;
+  padding-inline-start: 12px;
+  border-inline-start: 3px solid var(--selection-edge);
+}
+
+.personal-notebook .note-source-card {
+  padding-inline: 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--control-curve);
+  font-size: 14px;
+}
+
+.personal-notebook .note-source-card summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  min-height: 44px;
+  list-style: none;
+}
+
+.personal-notebook .note-source-card summary::-webkit-details-marker {
+  display: none;
+}
+
+.personal-notebook .note-source-card[open] summary svg:last-child {
+  transform: rotate(90deg);
+}
+
+.personal-notebook .note-source-card time {
+  color: var(--notebook-muted);
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.personal-notebook :is(.note-source-card, .notebook-conflict) pre {
+  max-height: min(14rem, 40cqh);
+  overflow: auto;
+  white-space: pre-wrap;
+  font: inherit;
+  line-height: 1.55;
+  padding-block: 6px;
+  margin: 0;
+}
+
+.personal-notebook .note-source-card .secondary {
+  margin-block-end: 10px;
+}
+
+.personal-notebook .notebook-links {
+  border-block-start: 1px solid var(--notebook-rule);
+  padding-block-start: 6px;
+}
+
+:root[data-theme] .personal-notebook .notebook-save {
+  flex: none;
+  position: static;
+  align-items: center;
+  padding: 9px var(--notebook-gutter);
+  gap: 8px;
+  background: var(--paper);
+}
+
+:root[data-theme] .personal-notebook .notebook-save .primary {
+  flex: none;
+  min-width: 120px;
+}
+
+.personal-notebook .notebook-save-info {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 2px;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
+.personal-notebook .notebook-save-info .notebook-status {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 550;
+  margin: 0;
+}
+
+.personal-notebook .notebook-conflict,
+.personal-notebook .notebook-delete {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 10px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.personal-notebook .notebook-conflict summary {
+  min-height: 44px;
+  cursor: pointer;
+  padding-block: 10px;
+}
+
+.personal-notebook .notebook-delete {
+  overflow: auto;
+  max-height: 100%;
+  flex: none;
+  padding: 8px var(--notebook-gutter);
+  border-radius: 0;
+  color: var(--ink);
+  border-inline: 0;
+  border-bottom: 0;
+}
+
+.personal-notebook .notebook-delete p {
+  max-height: 5em;
+  overflow: auto;
+}
+
+.personal-notebook .notebook-delete > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: end;
+}
+
+.personal-notebook .notebook-delete .danger {
+  min-height: 44px;
+  border: 1px solid currentColor;
+  border-radius: var(--control-curve);
+  padding: 6px 12px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--danger) 8%, var(--paper));
+}
+
+.personal-notebook .notebook-empty {
+  max-width: min(320px, 100%);
+  padding: 16px;
+  font-size: 15px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  color: var(--notebook-muted);
+}
+
+.personal-notebook .notebook-empty > svg {
+  box-sizing: content-box;
+  padding: 12px;
+  border-radius: calc(var(--control-curve) + 6px);
+  background: var(--selection);
+  border: 1px solid var(--selection-edge);
+  opacity: 1;
+}
+
+.personal-notebook .notebook-empty h2 {
+  color: var(--ink);
+  font-size: 20px;
+  margin-block: 12px;
+}
+
+.personal-notebook .notebook-empty p {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+@media (hover: hover) {
+  :root[data-theme]
+    .personal-notebook
+    .notebook-heading
+    :is(.notebook-schedule, .icon-button):hover:not(:disabled) {
+    background: color-mix(in srgb, var(--window-ink) 10%, transparent);
+  }
+
+  :root[data-theme]
+    .personal-notebook
+    .notebook-layout
+    :is(
+      .icon-button,
+      .notebook-mode button:not([aria-pressed="true"]),
+      .notebook-context + .notebook-context
+    ):hover:not(:disabled),
+  .personal-notebook
+    :is(.notebook-pin, .notebook-links > div, .notebook-row:not([data-selected="true"])):has(
+      > button:enabled:hover
+    ) {
+    background: var(--row-hover);
+  }
+}
+
+/* Use the actual resizable window, including short landscape and keyboard viewports.
+   Layering the panes keeps the filter and scroll position mounted when returning to the list. */
+@container notebook-window (max-width: 692px) or ((max-height: 420px) and (max-width: 940px)) {
+  :root[data-theme] .personal-notebook .notebook-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  :root[data-theme] .personal-notebook .notebook-layout > :is(.notebook-list, .notebook-editor) {
+    grid-area: 1 / 1;
+    border-inline: 0;
+  }
+  .personal-notebook .notebook-layout[data-editing="true"] .notebook-list,
+  .personal-notebook .notebook-layout[data-editing="false"] .notebook-editor {
+    visibility: hidden;
+  }
+  .personal-notebook .notebook-layout > .panel-divider,
+  .personal-notebook[data-editing="true"] .notebook-heading > :is(svg, .notebook-create) {
+    display: none;
+  }
+  .personal-notebook .notebook-heading .notebook-back {
+    display: inline-flex;
+  }
+}
+
+@container notebook-window (max-width: 540px) {
+  :root[data-theme] dialog.personal-notebook > .notebook-heading {
+    gap: 3px;
+    padding-inline: 4px 0;
+  }
+  :root[data-theme] dialog.personal-notebook > .notebook-heading strong {
+    font-size: 16px;
+  }
+  :root[data-theme] .personal-notebook .notebook-heading .notebook-create {
+    padding-inline: 9px;
+    gap: 4px;
+  }
+  .personal-notebook .notebook-schedule {
+    font-size: 13px;
+    padding-inline: 4px;
+  }
+  .personal-notebook .notebook-heading :is(.notebook-create, .notebook-schedule) > span > span {
+    display: none;
+  }
+  :root[data-theme] .personal-notebook .notebook-list {
+    padding: 10px;
+  }
+}
+
+@container notebook-window (max-width: 348px) {
+  .personal-notebook .notebook-heading > svg,
+  .personal-notebook .notebook-create > span {
+    display: none;
+  }
+}
+
+@container notebook-editor (max-width: 510px) {
+  .personal-notebook .notebook-document {
+    padding-block: 10px;
+    gap: 8px;
+  }
+  :root[data-theme] .personal-notebook .notebook-save {
+    padding: 6px 10px;
+    gap: 5px;
+  }
+}
+
+@container notebook-editor (max-width: 289px) {
+  .personal-notebook .notebook-document {
+    padding-inline: 12px;
+  }
+  :root[data-theme] .personal-notebook .notebook-save .primary {
+    min-width: 44px;
+    padding-inline: 8px;
+  }
+  .personal-notebook .notebook-save .primary svg {
+    display: none;
+  }
+}
+
+@container notebook-window (max-height: 440px) {
+  :root[data-theme] dialog.personal-notebook > .notebook-heading {
+    min-height: 46px;
+    padding-block: 0 2px;
+  }
+  .personal-notebook .notebook-document {
+    padding-block: 6px;
+    gap: 6px;
+  }
+  :root[data-theme] .personal-notebook .notebook-save {
+    padding-block: 3px;
+  }
+}
+
+@container notebook-window (max-height: 345px) {
+  .personal-notebook .notebook-body {
+    --composer-max-lines: 4;
+  }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  :root[data-theme] dialog.personal-notebook {
+    padding-inline: max(6px, var(--safe-left)) max(6px, var(--safe-right));
+  }
+}

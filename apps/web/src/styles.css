@@ -298,88 +298,111 @@ time {
 }
 .login-page {
   height: var(--app-height);
+  margin-top: var(--app-top, 0px);
   overflow: auto;
-  background: var(--canvas);
-  padding: 40px 24px 32px;
   display: flex;
-  align-items: center;
   flex-direction: column;
+  align-items: center;
+  background:
+    radial-gradient(
+      ellipse at 50% 20%,
+      color-mix(in srgb, var(--accent) 9%, transparent),
+      transparent 70%
+    ),
+    var(--canvas);
 }
-.login-brand {
+:root[data-theme] .login-page {
+  padding: max(20px, var(--safe-top)) max(14px, var(--safe-right)) max(20px, var(--safe-bottom))
+    max(14px, var(--safe-left));
+}
+:root[data-theme] .login-page .login-card {
+  margin: auto;
+  flex: none;
+  width: 100%;
+  max-width: 412px;
+  padding: clamp(22px, 6vw, 36px);
+  border-radius: 22px;
+  border: 1px solid color-mix(in srgb, var(--accent) 16%, var(--line));
+  background: var(--window-screen);
+  color: var(--ink);
+  box-shadow:
+    0 14px 46px #0002,
+    inset 0 1px 0 color-mix(in srgb, var(--ink) 7%, transparent);
+}
+:root .login-card .login-brand {
   display: flex;
   align-items: center;
   gap: 12px;
   font-weight: 650;
-  letter-spacing: -0.5px;
-  font-size: 19px;
-  margin: 0 0 55px;
+  font-size: 20px;
+  letter-spacing: -0.04em;
+  margin: 0 0 22px;
 }
-.brand-light {
-  font-weight: 400;
-  color: var(--muted);
-  font-size: 13px;
-  letter-spacing: 0;
-}
-.login-card {
-  background: var(--paper);
-  width: 100%;
-  max-width: 452px;
-  padding: 40px;
-  border: 1px solid var(--line);
-  border-radius: 16px;
-  box-shadow: var(--shadow);
-  position: relative;
-}
-.login-card::before {
-  content: "";
-  position: absolute;
-  width: 45px;
-  height: 7px;
-  background: var(--gold);
-  left: 40px;
-  top: -1px;
-  border-radius: 0 0 3px 3px;
-}
-.login-card h1 {
-  font-size: 35px;
-  font-weight: 550;
-  line-height: 1.16;
-  letter-spacing: -1.3px;
-  margin: 25px 0 16px;
+:root .login-page .login-card h1 {
+  margin: 0 0 6px;
+  font-size: 25px;
+  line-height: 1.2;
+  letter-spacing: -0.035em;
 }
 .login-card p {
   font-size: 14px;
-  margin-bottom: 26px;
+  line-height: 1.42;
 }
 .login-card form {
   display: flex;
   flex-direction: column;
 }
 .login-card label {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 550;
-  margin: 16px 0 8px;
+  margin: 16px 0 7px;
 }
-.login-submit {
-  margin-top: 25px;
-  justify-content: space-between;
-  height: 49px;
+.login-card input {
+  min-width: 0;
+  min-height: 48px;
+  width: 100%;
+  border-radius: 11px;
+  font-size: 16px;
 }
-.login-footer {
-  border-top: 1px solid var(--line);
-  padding-top: 22px;
-  margin-top: 30px;
-  display: flex;
-  gap: 8px;
-  align-items: center;
+.login-password {
+  position: relative;
+}
+:root .login-password input {
+  padding-inline-end: 52px;
+}
+:root .login-password .icon-button {
+  position: absolute;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  inset-inline-end: 2px;
   color: var(--muted);
-  font-size: 11px;
+  box-shadow: none;
+  background: none;
+  border: 0;
 }
-.login-caption {
-  margin-top: 32px;
-  font-size: 12px;
-  color: var(--muted);
+:root .login-password .icon-button:is(:hover, :focus-visible) {
+  color: var(--ink);
 }
+:root[data-theme] .login-card .login-submit {
+  margin-top: 24px;
+  justify-content: center;
+  gap: 10px;
+  min-height: 48px;
+  border-radius: 11px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  text-shadow: none;
+}
+:root .login-card .form-error {
+  margin: 12px 0 0;
+}
+:root[data-keyboard="true"] .login-page .login-card {
+  padding: 16px;
+}
+:root[data-keyboard="true"] .login-card .login-brand {
+  display: none;
+}
+
 .workspace {
   position: fixed;
   inset-inline: 0;
@@ -1698,12 +1721,21 @@ dialog::backdrop {
     font-size: 10px;
   }
 }
+/* WebKit can expose a long native option as scrollable ink on its
+   ancestors even after the closed picker has shrunk to its grid cell. */
+dialog label > select {
+  min-width: 0;
+  max-width: 100%;
+  contain: layout paint;
+}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
+    /* Even a near-zero transition on all properties can return stale
+       positions and sizes during a synchronous read after rotation. */
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 }

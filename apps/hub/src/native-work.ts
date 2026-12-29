@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { stripVTControlCharacters } from "node:util";
 import type { NativeCommand, NativeWork } from "@codex-web/shared";
-import type { Store } from "./store.js";
+import { activityId, activityKind, publicActivity, recordActivity } from "./native-activity.js";
+import type { Store, ThreadRecord } from "./store.js";
 
 const LIMIT = 256000; // At most 1 MiB UTF-8 per command; retain the useful tail.
 const TOTAL = 64 * 1024 ** 2;
@@ -13,6 +15,7 @@ type Log = NativeCommand & { threadId: string; turnId: string; dirty: boolean };
 
 /** Bounded, coalesced snapshots, not a second event stream containing every output delta. */
 export class NativeWorkStore {
+  private readonly epoch = randomUUID();
   private logs = new Map<string, Log>();
   private timer: ReturnType<typeof setTimeout> | undefined;
   constructor(private store: Store) {
@@ -21,6 +24,30 @@ export class NativeWorkStore {
         "UPDATE command_logs SET value=json_set(value,'$.status','unknown') WHERE json_extract(value,'$.status')='inProgress'",
       )
       .run();
+  }
+  /** Called after machine/thread routing and before the generic item progress handler.
+   * A true result consumes the notification, including malformed or unscoped variants.
+   * Dynamic tool completions must still reach the existing public image/result adapters. */
+  observe(thread: ThreadRecord, method: string, p: Record<string, unknown>): boolean {
+    const kind = activityKind(method, p);
+    if (!kind) return false;
+    if (kind === "private" || thread.historyMode === "saved" || p.threadId !== thread.codexThreadId)
+      return true;
+    const consume = kind !== "tool" || method !== "item/completed";
+    if (!activityId(p.turnId, 100)) return consume;
+    const row = this.store.db
+      .prepare("SELECT value FROM native_work WHERE threadId=? AND turnId=? AND kind='activity'")
+      .get(thread.id, p.turnId);
+    const value = recordActivity(
+      row ? String(row.value) : undefined,
+      this.epoch,
+      kind,
+      method,
+      p,
+      thread.activeTurnId === p.turnId && thread.activitySource === "hub",
+    );
+    if (value) this.save(thread.id, p.turnId, "activity", value);
+    return consume;
   }
   update(threadId: string, turnId: string, kind: "plan" | "usage" | "diff", raw: unknown) {
     const p = object(raw);
@@ -60,6 +87,9 @@ export class NativeWorkStore {
         truncated: p.diff.length > LIMIT,
       };
     }
+    this.save(threadId, turnId, kind, value);
+  }
+  private save(threadId: string, turnId: string, kind: string, value: unknown) {
     this.store.db
       .prepare(
         "INSERT INTO native_work VALUES(?,?,?,?,?) ON CONFLICT(threadId,turnId,kind) DO UPDATE SET value=excluded.value,updatedAt=excluded.updatedAt",
@@ -75,9 +105,11 @@ export class NativeWorkStore {
     const result: NativeWork = { turnId: selected ? String(selected) : null };
     if (selected)
       for (const row of this.store.db
-        .prepare("SELECT kind,value FROM native_work WHERE threadId=? AND turnId=?")
+        .prepare("SELECT kind,value,updatedAt FROM native_work WHERE threadId=? AND turnId=?")
         .all(threadId, String(selected))) {
-        if (["plan", "usage", "diff"].includes(String(row.kind)))
+        if (row.kind === "activity")
+          result.activity = publicActivity(String(row.value), this.epoch, Number(row.updatedAt));
+        else if (["plan", "usage", "diff"].includes(String(row.kind)))
           Object.assign(result, { [String(row.kind)]: JSON.parse(String(row.value)) });
       }
     // Context belongs to the thread and survives the next turn before its first usage event.
@@ -199,6 +231,11 @@ export class NativeWorkStore {
       }
   }
   finish(threadId: string, turnId: string, status = "unknown") {
+    this.store.db
+      .prepare(
+        "UPDATE native_work SET value=json_set(value,'$.epoch',null) WHERE threadId=? AND turnId=? AND kind='activity'",
+      )
+      .run(threadId, turnId);
     for (const [key, log] of this.logs)
       if (log.threadId === threadId && log.turnId === turnId) {
         if (log.status === "inProgress") log.status = status;

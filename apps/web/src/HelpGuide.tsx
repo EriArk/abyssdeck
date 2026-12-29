@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { helpArticle, helpArticles, helpCategories, searchHelp } from "./helpContent";
 import { Icon } from "./icons";
@@ -7,7 +7,23 @@ import { useWorkspaceDialog } from "./useWorkspaceDialog";
 import { ShortcutReference } from "./WorkspaceCommands";
 import type { HelpTopic } from "./WorkspaceHelp";
 
-type Position = { id: string | null; index: boolean; scroll: number };
+type Position = {
+  id: string | null;
+  query: string;
+  scroll: number;
+  listScroll: number;
+  entry?: string;
+};
+const home: Position = { id: null, query: "", scroll: 0, listScroll: 0 };
+const categories = helpCategories.map((category) => {
+  const articles = helpArticles.filter((entry) => entry.category === category);
+  const groups = [...new Set(articles.map((entry) => entry.group))].map((name) => ({
+    name,
+    articles: articles.filter((entry) => entry.group === name),
+  }));
+  return { category, groups, count: articles.length };
+});
+
 export function HelpGuide({ initial, onClose }: { initial: HelpTopic; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null),
     body = useRef<HTMLDivElement>(null),
@@ -15,51 +31,93 @@ export function HelpGuide({ initial, onClose }: { initial: HelpTopic; onClose: (
     heading = useRef<HTMLHeadingElement>(null),
     search = useRef<HTMLInputElement>(null);
   const [position, setPosition] = useState<Position>({
-      id: initial === "home" ? null : initial,
-      index: initial === "home",
-      scroll: 0,
-    }),
-    [query, setQuery] = useState("");
+    ...home,
+    id: initial === "home" ? null : initial,
+  });
+  const { query } = position;
   const [expanded, setExpanded] = useState(
     () => new Set([helpArticle(initial)?.category ?? "Основы"]),
   );
-  const history = useRef<Position[]>([]),
-    focusArticle = useRef(false),
-    focusIndex = useRef(false);
+  const history = useRef<Position[]>([]);
+  const nextFocus = useRef<"article" | "catalog" | "search" | undefined>(undefined);
   useWorkspaceDialog(dialog, true, "help");
   const article = position.id ? helpArticle(position.id) : undefined;
   const results = query.trim() ? searchHelp(query) : null;
+  const remember = (entry?: string) => {
+    history.current = [
+      ...history.current.slice(-49),
+      {
+        ...position,
+        entry,
+        scroll: body.current?.scrollTop ?? 0,
+        // In single-pane mode the hidden list reports zero even if it was scrolled.
+        listScroll: catalog.current?.clientHeight ? catalog.current.scrollTop : position.listScroll,
+      },
+    ];
+  };
   const open = (id: string) => {
     const selected = helpArticle(id);
     if (!selected) return;
     setExpanded((old) => new Set([...old, selected.category]));
-    history.current = [
-      ...history.current.slice(-49),
-      { ...position, scroll: body.current?.scrollTop ?? 0 },
-    ];
-    focusArticle.current = true;
-    setPosition({ id, index: false, scroll: 0 });
+    if (position.id !== id) remember(id);
+    nextFocus.current = "article";
+    setPosition({ ...position, id, scroll: 0, entry: undefined });
   };
   const index = () => {
-    setPosition({ ...position, index: true, scroll: body.current?.scrollTop ?? 0 });
-    focusIndex.current = true;
+    if (position.id) remember();
+    nextFocus.current = "catalog";
+    setPosition({ ...home });
   };
   const back = () => {
-    const previous = history.current.pop();
-    if (!previous) {
-      index();
-      return;
-    }
-    focusArticle.current = !previous.index;
+    const previous = history.current.pop() ?? { ...home, entry: position.id ?? undefined };
+    nextFocus.current = previous.id ? "article" : "catalog";
     setPosition(previous);
-    focusIndex.current = previous.index;
+  };
+  const changeQuery = (text: string) => {
+    if (position.id) remember();
+    nextFocus.current = "search";
+    setPosition({ ...home, query: text });
+  };
+  const searchKey = (event: KeyboardEvent) => {
+    if (
+      !results?.length ||
+      event.nativeEvent.isComposing ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.altKey
+    )
+      return;
+    if (event.key === "Enter" && event.target === search.current) {
+      event.preventDefault();
+      if (!event.repeat && results[0]) open(results[0].id);
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      const rows = Array.from(
+        catalog.current?.querySelectorAll<HTMLButtonElement>(".help-entry") ?? [],
+      );
+      const current = rows.findIndex((row) => row === event.target);
+      if (current < 0 && event.target !== search.current) return;
+      event.preventDefault();
+      const next =
+        event.key === "ArrowDown" ? current + 1 : current < 0 ? rows.length - 1 : current - 1;
+      (rows[next] ?? search.current)?.focus();
+    }
   };
   useLayoutEffect(() => {
+    const focus = nextFocus.current;
+    nextFocus.current = undefined;
     if (body.current) body.current.scrollTop = position.scroll;
-    if (focusArticle.current) heading.current?.focus({ preventScroll: true });
-    if (focusIndex.current) catalog.current?.focus({ preventScroll: true });
-    focusArticle.current = false;
-    focusIndex.current = false;
+    if (catalog.current && focus !== "article") catalog.current.scrollTop = position.listScroll;
+    if (focus === "search") search.current?.focus({ preventScroll: true });
+    if (focus === "article") heading.current?.focus({ preventScroll: true });
+    if (focus === "catalog") {
+      const row =
+        position.entry &&
+        catalog.current?.querySelector<HTMLElement>(`[data-help-id="${position.entry}"]`);
+      const target = row && row.getClientRects().length ? row : catalog.current;
+      target?.focus({ preventScroll: true });
+      if (row && target === row) row.scrollIntoView({ block: "nearest" });
+    }
   }, [position]);
   return createPortal(
     <dialog
@@ -67,7 +125,7 @@ export function HelpGuide({ initial, onClose }: { initial: HelpTopic; onClose: (
       className="workspace-window workspace-help"
       aria-label="Справка и клавиши"
       tabIndex={-1}
-      data-index={position.index}
+      data-index={!article}
       onCancel={(event) => {
         event.preventDefault();
         event.stopPropagation();
@@ -75,7 +133,38 @@ export function HelpGuide({ initial, onClose }: { initial: HelpTopic; onClose: (
       }}
     >
       <header className="help-heading">
+        {(article || history.current.length > 0) && (
+          <button
+            type="button"
+            className="icon-button help-back"
+            aria-label="Назад"
+            title="Назад"
+            onClick={back}
+          >
+            <Icon name="back" />
+          </button>
+        )}
         <h2>Справка</h2>
+        <button
+          type="button"
+          className="icon-button help-index-key"
+          onClick={index}
+          aria-label="Оглавление справки"
+          title="Оглавление"
+        >
+          <Icon name="menu" size={18} />
+          <span>Оглавление</span>
+        </button>
+        <button
+          type="button"
+          className="icon-button help-keys"
+          onClick={() => open("keys")}
+          aria-label="Клавиши"
+          title="Клавиши"
+        >
+          <Icon name="keyboard" />
+          <span>Клавиши</span>
+        </button>
         <button
           type="button"
           className="icon-button"
@@ -86,30 +175,34 @@ export function HelpGuide({ initial, onClose }: { initial: HelpTopic; onClose: (
         </button>
       </header>
       <div className="help-toolbar">
-        <button type="button" className="secondary" onClick={index} aria-label="Оглавление справки">
-          Оглавление
-        </button>
-        <button type="button" className="secondary" onClick={() => open("keys")}>
-          Клавиши
-        </button>
-        <label className="help-search">
+        <div className="help-search">
+          <Icon name="search" size={18} />
           <input
             ref={search}
             aria-label="Поиск по справке"
+            aria-controls="help-index"
             type="search"
+            autoComplete="off"
+            autoCapitalize="none"
+            enterKeyHint="go"
             value={query}
             maxLength={180}
             placeholder="Найти в справке"
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setPosition((old) => ({
-                ...old,
-                index: true,
-                scroll: body.current?.scrollTop ?? old.scroll,
-              }));
-            }}
+            onChange={(e) => changeQuery(e.target.value)}
+            onKeyDown={searchKey}
           />
-        </label>
+          {query && (
+            <button
+              type="button"
+              className="icon-button"
+              title="Очистить поиск"
+              aria-label="Очистить поиск"
+              onClick={() => changeQuery("")}
+            >
+              <Icon name="close" size={16} />
+            </button>
+          )}
+        </div>
       </div>
       <div className="help-layout">
         <PanelDivider
@@ -120,7 +213,13 @@ export function HelpGuide({ initial, onClose }: { initial: HelpTopic; onClose: (
           min={200}
           max={450}
         />
-        <nav ref={catalog} tabIndex={-1} className="help-index" aria-label="Категории справки">
+        <nav
+          ref={catalog}
+          id="help-index"
+          tabIndex={-1}
+          className="help-index"
+          aria-label="Категории справки"
+        >
           {results ? (
             <>
               <p className="help-match-count" role="status">
@@ -132,6 +231,8 @@ export function HelpGuide({ initial, onClose }: { initial: HelpTopic; onClose: (
                     type="button"
                     className="help-entry"
                     key={entry.id}
+                    data-help-id={entry.id}
+                    onKeyDown={searchKey}
                     onClick={() => open(entry.id)}
                     aria-current={article?.id === entry.id ? "page" : undefined}
                   >
@@ -143,24 +244,16 @@ export function HelpGuide({ initial, onClose }: { initial: HelpTopic; onClose: (
                   </button>
                 ))
               ) : (
-                <p>
-                  Ничего не найдено. Попробуй название действия: «слияние», «приглашение»,
-                  «черновик».
-                </p>
+                <p>Ничего не найдено. Сократи запрос или введи название кнопки.</p>
               )}
-              <button
-                type="button"
-                className="secondary"
-                onClick={() => {
-                  setQuery("");
-                  search.current?.focus();
-                }}
-              >
-                Сбросить поиск
-              </button>
+              {!results.length && (
+                <button type="button" className="secondary" onClick={() => changeQuery("")}>
+                  Сбросить поиск
+                </button>
+              )}
             </>
           ) : (
-            helpCategories.map((category) => (
+            categories.map(({ category, groups, count }) => (
               <details
                 key={category}
                 open={expanded.has(category)}
@@ -175,29 +268,26 @@ export function HelpGuide({ initial, onClose }: { initial: HelpTopic; onClose: (
                   });
                 }}
               >
-                <summary>{category}</summary>
-                {[
-                  ...new Set(
-                    helpArticles
-                      .filter((entry) => entry.category === category)
-                      .map((entry) => entry.group),
-                  ),
-                ].map((group) => (
-                  <section key={group}>
-                    <h3>{group}</h3>
-                    {helpArticles
-                      .filter((entry) => entry.category === category && entry.group === group)
-                      .map((entry) => (
-                        <button
-                          type="button"
-                          className="help-entry"
-                          key={entry.id}
-                          onClick={() => open(entry.id)}
-                          aria-current={article?.id === entry.id ? "page" : undefined}
-                        >
-                          {entry.title}
-                        </button>
-                      ))}
+                <summary>
+                  <Icon name="chevron" size={15} />
+                  <span>{category}</span>
+                  <small aria-hidden="true">{count}</small>
+                </summary>
+                {groups.map((group) => (
+                  <section key={group.name}>
+                    <h3>{group.name}</h3>
+                    {group.articles.map((entry) => (
+                      <button
+                        type="button"
+                        className="help-entry"
+                        data-help-id={entry.id}
+                        key={entry.id}
+                        onClick={() => open(entry.id)}
+                        aria-current={article?.id === entry.id ? "page" : undefined}
+                      >
+                        {entry.title}
+                      </button>
+                    ))}
                   </section>
                 ))}
               </details>
@@ -206,11 +296,7 @@ export function HelpGuide({ initial, onClose }: { initial: HelpTopic; onClose: (
         </nav>
         <div className="help-content" ref={body}>
           {article ? (
-            <article aria-labelledby="help-article-title">
-              <button type="button" className="secondary help-back" onClick={back}>
-                <Icon name="back" size={16} />
-                Назад
-              </button>
+            <article key={article.id} aria-labelledby="help-article-title">
               <p className="help-breadcrumb">
                 {article.category} · {article.group}
               </p>
@@ -218,24 +304,31 @@ export function HelpGuide({ initial, onClose }: { initial: HelpTopic; onClose: (
                 {article.title}
               </h2>
               <p className="help-lead">{article.summary}</p>
-              {article.id === "keys" && <ShortcutReference />}
-              <nav className="help-contents" aria-label="В этой статье">
-                {article.sections.map((section, i) => (
-                  <button
-                    type="button"
-                    key={section.title}
-                    onClick={() => {
-                      const target = body.current?.querySelector<HTMLElement>(
-                        `[data-section="${i}"]`,
-                      );
-                      target?.scrollIntoView({ block: "start" });
-                      target?.focus({ preventScroll: true });
-                    }}
-                  >
-                    {section.title}
-                  </button>
-                ))}
-              </nav>
+              {article.id === "keys" && (
+                <details className="help-bindings">
+                  <summary>Мои сочетания клавиш</summary>
+                  <ShortcutReference />
+                </details>
+              )}
+              {article.sections.length >= 3 && (
+                <nav className="help-contents" aria-label="В этой статье">
+                  {article.sections.map((section, i) => (
+                    <button
+                      type="button"
+                      key={section.title}
+                      onClick={() => {
+                        const target = body.current?.querySelector<HTMLElement>(
+                          `[data-section="${i}"]`,
+                        );
+                        target?.scrollIntoView({ block: "start" });
+                        target?.focus({ preventScroll: true });
+                      }}
+                    >
+                      {section.title}
+                    </button>
+                  ))}
+                </nav>
+              )}
               {article.sections.map((section, i) => (
                 <section key={section.title}>
                   <h3 data-section={i} tabIndex={-1}>
@@ -260,31 +353,31 @@ export function HelpGuide({ initial, onClose }: { initial: HelpTopic; onClose: (
                   )}
                 </section>
               ))}
-              <nav className="help-related" aria-label="Связанные статьи">
-                <h3>Смотри также</h3>
-                {article.related.map((id) => (
-                  <button type="button" className="secondary" key={id} onClick={() => open(id)}>
-                    {helpArticle(id)?.title}
-                  </button>
-                ))}
-              </nav>
+              {article.related.length > 0 && (
+                <nav className="help-related" aria-label="Связанные статьи">
+                  <h3>Смотри также</h3>
+                  {article.related.map((id) => (
+                    <button type="button" className="secondary" key={id} onClick={() => open(id)}>
+                      {helpArticle(id)?.title}
+                    </button>
+                  ))}
+                </nav>
+              )}
             </article>
           ) : (
             <article>
               <h2>Руководство пользователя</h2>
               <p>
-                Выбери категорию и подкатегорию в оглавлении или введи вопрос в поиск. Поиск
-                учитывает названия и полный текст статей.
-              </p>
-              <h3>Первое знакомство</h3>
-              <p>
-                Начни с устройства рабочего места. Если уже знаешь разделы, выбери рабочий пример: у
-                каждого есть исходная ситуация, последовательность действий и ожидаемый результат.
+                Выбери статью слева или введи несколько слов. Поиск учитывает весь текст. Enter
+                открывает первое совпадение.
               </p>
               <div className="help-related">
-                <button type="button" className="secondary" onClick={() => open("start")}>
-                  Как устроено рабочее место
-                </button>
+                {["start", "commands", "codex-catalog", "file-search"].map((id) => (
+                  <button key={id} type="button" className="secondary" onClick={() => open(id)}>
+                    {helpArticle(id)?.title}
+                  </button>
+                ))}
+                <h3>Пошаговые примеры</h3>
                 {helpArticles
                   .filter((entry) => entry.category === "Рабочие циклы")
                   .map((entry) => (

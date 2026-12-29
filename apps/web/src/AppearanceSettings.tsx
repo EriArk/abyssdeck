@@ -77,9 +77,9 @@ export function AppearanceSettings({
         {themes.map(({ id, title, description }) => (
           <label key={id} className={`theme-option ${id}`} data-variant={themeVariant(id)}>
             <input type="radio" name="theme" checked={theme === id} onChange={() => onTheme(id)} />
-            <span className="theme-swatch" />
+            <span className="theme-swatch" aria-hidden="true" />
             <span>
-              {title}
+              <strong>{title}</strong>
               <small>{description}</small>
             </span>
           </label>

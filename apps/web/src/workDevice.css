@@ -1,0 +1,121 @@
+/* One physical switch next to Settings. Its hit area includes the space
+   above and below the track. Keep the independent client key to the right. */
+:root[data-theme] .navigation-system-row[data-device-switch] {
+  gap: 2px;
+}
+:root .navigation-system-row .work-device {
+  display: grid;
+  place-items: center;
+  flex: 0 0 66px;
+  height: 46px;
+  min-width: 0;
+  padding: 0;
+  border-radius: 32px;
+  background: transparent;
+  box-shadow: none;
+  border: none;
+  color: var(--rail-ink);
+  touch-action: manipulation;
+}
+.work-device-track {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  place-items: center;
+  width: 100%;
+  height: 34px;
+  padding: 3px;
+  border-radius: 32px;
+  background: color-mix(in srgb, var(--rail-ink) 10%, transparent);
+  box-shadow:
+    inset 0 1px 3px #0004,
+    inset 0 0 0 1px color-mix(in srgb, var(--rail-ink) 17%, transparent);
+}
+.work-device-track::before {
+  content: "";
+  position: absolute;
+  inset: 3px 50% 3px 3px;
+  border-radius: inherit;
+  background: var(--rail-ink);
+  box-shadow:
+    var(--rail-shadow),
+    inset 0 0 0 1px color-mix(in srgb, var(--rail-key-ink) 32%, transparent);
+}
+.work-device[aria-checked="true"] .work-device-track::before {
+  transform: translateX(100%);
+}
+.work-device-track svg {
+  z-index: 1;
+  opacity: 0.72;
+}
+.work-device[aria-checked="false"] svg:first-child,
+.work-device[aria-checked="true"] svg:last-child {
+  color: var(--case-mid, var(--paper));
+  opacity: 1;
+  stroke-width: 2.2;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .work-device-track::before {
+    transition: transform 150ms ease-out;
+  }
+}
+@media (forced-colors: active) {
+  .work-device-track::before {
+    border: 2px solid Highlight;
+  }
+}
+.navigation-system-row[data-device-switch] .nav-settings {
+  container: device-settings / inline-size;
+  gap: 4px;
+}
+/* The nearest container of the label is the button itself. Override the
+   ordinary footer's compact rule only when this text fits at its own scale. */
+:root .navigation-system-row[data-device-switch] .nav-settings-label {
+  display: none;
+}
+@container device-settings (min-width: 7.5em) {
+  :root .navigation-system-row[data-device-switch] .nav-settings-label {
+    display: inline;
+  }
+}
+@container (max-width: 354px) {
+  :root .navigation-system-row[data-device-switch] .nav-settings {
+    justify-content: center;
+    flex: 0 0 44px;
+  }
+}
+@container (max-width: 320px) {
+  :root .navigation-system-row[data-device-switch] .navigation-mode-controls {
+    gap: 0;
+  }
+  :root .navigation-system-row[data-device-switch] .work-device {
+    flex-basis: 56px;
+  }
+  :root .navigation-system-row[data-device-switch] .client-picker {
+    min-width: 44px;
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+}
+@container (max-width: 286px) {
+  :root .navigation-system-row[data-device-switch] .navigation-mode-controls {
+    display: contents;
+  }
+  :root
+    .navigation-system-row[data-device-switch]
+    :is(.nav-settings, .work-device, .icon-button, .client-picker) {
+    flex: 1 1 0;
+    min-width: 0;
+    padding-inline: 0;
+  }
+  :root .navigation-system-row[data-device-switch] .work-device {
+    flex-grow: 1.27;
+  }
+  .work-device-track {
+    height: 30px;
+  }
+  .work-device-track svg {
+    width: 15px;
+  }
+}

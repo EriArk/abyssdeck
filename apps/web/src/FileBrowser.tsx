@@ -99,7 +99,9 @@ export function FileBrowser({
     setQuery("");
   }, [path]);
   const traversal = useRef<{ path: string; index: number } | null>(null);
-  useEffect(() => {
+  // Commit back/forward together with the new rows. A keyboard user can
+  // travel again as soon as the first row is painted.
+  useLayoutEffect(() => {
     if (busy) return;
     const pending = traversal.current;
     traversal.current = null;

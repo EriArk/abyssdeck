@@ -28,6 +28,8 @@ import "./workspace-window.css";
 import "./theme-variants.css";
 import "./device-chassis.css";
 import "./workspace-panels.css";
+import "./navigation-surface.css";
+import "./chat-surface.css";
 
 applyTheme(cachedTheme());
 applyLayoutPreference();

@@ -15,6 +15,17 @@ import { HelpButton } from "./WorkspaceHelp";
 import { useWindowDismiss } from "./windowMotion";
 import "./devices.css";
 
+function deviceName(d: DeviceInfo) {
+  const platform =
+    d.platform === "windows" ? "Windows" : d.platform === "linux" ? "Linux" : "Android";
+  return d.name
+    .split(/\s*·\s*/)
+    .at(-1)
+    ?.toLowerCase() === platform.toLowerCase()
+    ? d.name
+    : d.name + " · " + platform;
+}
+
 function DeviceMenu({
   label,
   children,
@@ -93,12 +104,64 @@ const duration = (seconds: number) =>
   seconds >= 86400
     ? `${Math.floor(seconds / 86400)} дн. ${Math.floor((seconds % 86400) / 3600)} ч.`
     : `${Math.floor(seconds / 3600)} ч. ${Math.floor((seconds % 3600) / 60)} мин.`;
+function DeviceUsage({
+  label,
+  total,
+  available,
+  hint,
+}: {
+  label: string;
+  total: number;
+  available: number;
+  hint?: string;
+}) {
+  const measured =
+    Number.isFinite(total) &&
+    total > 0 &&
+    Number.isFinite(available) &&
+    available >= 0 &&
+    available <= total;
+  const used = total - available;
+  const percent = measured ? Math.round((used / total) * 100) : undefined;
+  return (
+    <div className="device-meter">
+      <span title={hint}>
+        <strong>{label}</strong>
+        {measured ? (
+          <b>
+            {bytes(used)} / {bytes(total)}
+          </b>
+        ) : (
+          <b>Нет данных</b>
+        )}
+      </span>
+      {measured && (
+        <>
+          <meter
+            min={0}
+            max={total}
+            value={used}
+            aria-label={label}
+            aria-valuetext={`Занято ${percent}%, свободно ${bytes(available)}`}
+          />
+          <small>
+            <span>Свободно {bytes(available)}</span>
+            <span>{percent}% занято</span>
+          </small>
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function DeviceWorkspace({
   onClose,
   terminalDeviceId = "",
+  preferredDeviceId = "",
 }: {
   onClose: () => void;
   terminalDeviceId?: string;
+  preferredDeviceId?: string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null),
     actionDialog = useRef<HTMLDialogElement>(null);
@@ -106,6 +169,9 @@ export default function DeviceWorkspace({
   const [devices, setDevices] = useState<DeviceInfo[]>([]),
     [selected, setSelected] = useState(() => {
       if (terminalDeviceId) return terminalDeviceId;
+      // Resolve the optional shortcut against the exact list before opening
+      // a saved terminal. Merely changing the work device never creates one.
+      if (preferredDeviceId) return "";
       try {
         return localStorage.getItem("codex-device") ?? "";
       } catch {
@@ -219,7 +285,13 @@ export default function DeviceWorkspace({
       .then((r) => {
         setDevices(r.devices);
         setSelected((v) =>
-          r.devices.some((d) => d.id === v) || terminalDeviceId ? v : (r.devices[0]?.id ?? ""),
+          !terminalDeviceId && preferredDeviceId
+            ? r.devices.some((d) => d.id === preferredDeviceId)
+              ? preferredDeviceId
+              : ""
+            : r.devices.some((d) => d.id === v) || terminalDeviceId
+              ? v
+              : (r.devices[0]?.id ?? ""),
         );
         if (terminalDeviceId && !r.devices.some((d) => d.id === terminalDeviceId))
           setError("Это устройство недоступно в твоём рабочем пространстве.");
@@ -228,7 +300,7 @@ export default function DeviceWorkspace({
         if (!controller.signal.aborted) setError(e.message);
       });
     return () => controller.abort();
-  }, [terminalDeviceId]);
+  }, [terminalDeviceId, preferredDeviceId]);
   useEffect(() => {
     setSnapshot(snapshots.current.get(selected));
     setSessions([]);
@@ -458,12 +530,7 @@ export default function DeviceWorkspace({
             {!current && <option value={selected}>Выбери устройство</option>}
             {devices.map((d) => (
               <option key={d.id} value={d.id}>
-                {d.name} ·{" "}
-                {d.platform === "windows"
-                  ? "Windows"
-                  : d.platform === "linux"
-                    ? "Linux"
-                    : "Android"}
+                {deviceName(d)}
               </option>
             ))}
           </select>
@@ -478,6 +545,7 @@ export default function DeviceWorkspace({
           className="icon-button"
           title="Обновить устройство"
           aria-label="Обновить устройство"
+          disabled={!current}
           onClick={() => setRefresh((v) => v + 1)}
         >
           <Icon name="refresh" />
@@ -526,6 +594,10 @@ export default function DeviceWorkspace({
       )}
       {!devices.length ? (
         <p className="device-empty">Устройства пока не настроены.</p>
+      ) : !current ? (
+        <p className="device-empty" role="status">
+          Рабочее устройство недоступно. Выбери другое из списка.
+        </p>
       ) : (
         <>
           <nav className="device-mobile-tabs" aria-label="Вид устройства">
@@ -553,7 +625,7 @@ export default function DeviceWorkspace({
             <section className="device-system">
               <div className="device-section-heading">
                 <h3>Система</h3>
-                <span className={snapshot?.online ? "online" : ""}>
+                <span className={snapshot?.online ? "online" : ""} role="status">
                   {snapshot ? (snapshot.online ? "В сети" : "Недоступно") : "Проверяем…"}
                 </span>
                 <button
@@ -605,33 +677,26 @@ export default function DeviceWorkspace({
                     )}
                   </dl>
                   {snapshot.memoryTotal !== undefined && snapshot.memoryAvailable !== undefined && (
-                    <div className="device-meter">
-                      <span>
-                        Память{" "}
-                        <b>
-                          {bytes(snapshot.memoryTotal - snapshot.memoryAvailable)} /{" "}
-                          {bytes(snapshot.memoryTotal)}
-                        </b>
-                      </span>
-                      <meter
-                        min={0}
-                        max={snapshot.memoryTotal}
-                        value={snapshot.memoryTotal - snapshot.memoryAvailable}
-                      />
-                    </div>
+                    <DeviceUsage
+                      label="Память"
+                      total={snapshot.memoryTotal}
+                      available={snapshot.memoryAvailable}
+                    />
                   )}
                   <h4>Диски</h4>
-                  {snapshot.disks.map((d) => (
-                    <div className="device-meter" key={`${d.mount}:${d.name}`}>
-                      <span title={d.name}>
-                        {d.mount}
-                        <b>
-                          {bytes(d.total - d.available)} / {bytes(d.total)}
-                        </b>
-                      </span>
-                      <meter min={0} max={d.total} value={d.total - d.available} />
-                    </div>
-                  ))}
+                  {snapshot.disks.length ? (
+                    snapshot.disks.map((d) => (
+                      <DeviceUsage
+                        key={d.mount + ":" + d.name}
+                        label={d.mount || d.name}
+                        hint={d.name}
+                        total={d.total}
+                        available={d.available}
+                      />
+                    ))
+                  ) : (
+                    <p className="device-muted">Данные о дисках недоступны.</p>
+                  )}
                   <h4>Температура</h4>
                   {snapshot.temperatures.length ? (
                     snapshot.temperatures.map((t) => (

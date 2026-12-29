@@ -68,8 +68,8 @@ function job(f, status = "running") {
   return id;
 }
 
-test("native confirmation waits quietly, recovers without replay and warns when recovery stops or expires", async () => {
-  for (const outcome of ["recovered", "paused", "expired"]) {
+test("native confirmation waits without a synthetic deadline, warns on a real pause and never replays", async () => {
+  for (const outcome of ["recovered", "paused", "slow"]) {
     const f = await fixture();
     try {
       await f.subscribe();
@@ -135,14 +135,18 @@ test("native confirmation waits quietly, recovers without replay and warns when 
           1,
         );
       } else {
-        // No extra worker tick is needed to reveal an expired confirmation.
+        // Elapsed time alone cannot declare a lost acknowledgement or notify the owner.
         f.store.db
           .prepare("UPDATE gpt_native_receipts SET uncertainSince=? WHERE jobId=?")
           .run(Date.now() - 120001, id);
+        await quiet();
+        assert.equal(deliveries(f)[0].state, "pending");
+        state = "running";
+        await worker.reconcile(id);
       }
       f.store.db.prepare("UPDATE push_deliveries SET nextAt=0").run();
       await f.push.tick();
-      if (outcome === "recovered") {
+      if (outcome === "recovered" || outcome === "slow") {
         assert.equal(f.sent.length, 0);
         assert.equal(deliveries(f)[0].state, "skipped");
         state = "completed";

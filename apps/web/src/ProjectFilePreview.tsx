@@ -10,16 +10,28 @@ const limit = 2 * 1024 * 1024;
 export function ProjectFilePreview({
   projectId,
   path,
-  size,
+  size: listedSize,
+  modifiedAt,
   visible,
   toolbarTarget,
 }: {
   projectId: string;
   path: string;
   size?: number;
+  modifiedAt?: number;
   visible: boolean;
   toolbarTarget?: HTMLElement | null;
 }) {
+  // The parent keys this panel by exact selection and explicit refresh. A
+  // background directory event alone may not replace its mounted document.
+  const [snapshot, setSnapshot] = useState({ size: listedSize, modifiedAt });
+  const size = snapshot.size;
+  useEffect(() => {
+    if (size === undefined && listedSize !== undefined)
+      setSnapshot({ size: listedSize, modifiedAt });
+  }, [listedSize, modifiedAt, size]);
+  const changed =
+    listedSize !== undefined && (size !== listedSize || snapshot.modifiedAt !== modifiedAt);
   const [file, setFile] = useState<File | null>(null),
     [url, setUrl] = useState("");
   const [error, setError] = useState("");
@@ -30,7 +42,8 @@ export function ProjectFilePreview({
     setFile(null);
     setUrl("");
     setError("");
-    if (!visible || !path || size === undefined || size > limit || explicit) return;
+    if (!visible || !path || snapshot.size === undefined || snapshot.size > limit || explicit)
+      return;
     const controller = new AbortController();
     let objectUrl = "";
     void (async () => {
@@ -74,13 +87,22 @@ export function ProjectFilePreview({
       controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [projectId, path, size, visible, explicit]);
+  }, [projectId, path, snapshot, visible, explicit]);
   return (
     <aside className="inspector-preview" aria-label="Содержимое файла">
       <header>
         <Icon name="file" />
         <strong>{path || "Просмотр файла"}</strong>
       </header>
+      {changed && (file || error) && (
+        <button
+          type="button"
+          className="secondary refresh-file-snapshot"
+          onClick={() => setSnapshot({ size: listedSize, modifiedAt })}
+        >
+          <Icon name="refresh" size={16} /> Файл изменён · Обновить просмотр
+        </button>
+      )}
       {!path ? (
         <p className="inspector-empty">Выбери файл в списке слева</p>
       ) : error ? (

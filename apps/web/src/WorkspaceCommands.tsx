@@ -20,8 +20,48 @@ import { Icon } from "./icons";
 import "./workspace-commands.css";
 
 type Actions = Partial<Record<WorkspaceAction, () => void>>;
+
+const commandInfo: Partial<Record<WorkspaceAction, [icon: string, keywords: string]>> = {
+  "switch-client": ["layers", "переключить режим gpt codex совместная работа"],
+  home: ["folder", "проект основа"],
+  work: ["code", "работа"],
+  discuss: ["chat", "чат обсудить"],
+  "new-chat": ["plus", "новый чат диалог"],
+  results: ["results", "результаты файлы ссылки изображения"],
+  files: ["folder", "проводник файлы files"],
+  git: ["branch", "git github ветки ветка изменения коммиты репозиторий"],
+  notes: ["edit", "записи блокнот"],
+  tasks: ["check", "задача список дел"],
+  plans: ["plan", "план"],
+  reports: ["report", "отчет отчеты"],
+  devices: ["terminal", "терминал ssh командная строка terminal устройства"],
+  "computer-home": ["remote", "компьютер пк mac pc computer"],
+  "server-home": ["server", "сервер linux server"],
+  "server-remote": ["remote", "удалённый рабочий стол сервер vnc"],
+  "codex-tools": ["shapes", "skills mcp plugins навыки умения плагины расширения каталог"],
+  "codex-goal": ["compass", "goals цель цели"],
+  "codex-review": ["code", "review ревью проверка кода проверить изменения"],
+  "codex-overview": [
+    "history",
+    "история навигатор время изменения ход запросы непрочитанные timeline history unread",
+  ],
+  "codex-related": ["branch", "метки теги связанные чаты исходный чат ветки tags related branches"],
+  "codex-sections": ["layers", "группа группы папки чаты разделы sections"],
+  "codex-processes": ["terminal", "процессы терминалы процессы фон background terminals"],
+  "codex-memory": ["library", "память сводка memory"],
+  "codex-skills": ["shapes", "настройка навыков skills включить отключить умения"],
+  "codex-compact": ["fold", "compact контекст сжать токены"],
+  communication: ["people", "общение"],
+  notifications: ["bell", "уведомления"],
+  "content-search": ["search", "поиск"],
+  remote: ["remote", "rdp экран удалённый компьютер"],
+  settings: ["settings", "параметры оформление настройки"],
+  help: ["help", "помощь"],
+};
+const foldCommand = (value: string) => value.toLocaleLowerCase("ru").replaceAll("ё", "е");
 type Source = {
   actions: Actions;
+  fileSearch?: { checkout: string; name: string; open: (path: string) => void };
   client: "codex" | "gpt";
   projectId?: string;
   destinations?: WorkspaceDestinationItem[];
@@ -58,7 +98,14 @@ let mutationQueue: Promise<unknown> = Promise.resolve();
 export function useWorkspaceCommandSource(id: string, source: Source | null) {
   const key = id + "|" + useId();
   const signature = JSON.stringify(
-    source && [source.client, source.projectId, Object.keys(source.actions), source.destinations],
+    source && [
+      source.client,
+      source.projectId,
+      source.fileSearch?.checkout,
+      source.fileSearch?.name,
+      Object.keys(source.actions),
+      source.destinations,
+    ],
   );
   useLayoutEffect(() => {
     if (source) sources.set(key, source);
@@ -388,6 +435,10 @@ function CommandPalette({
   const source = currentSource(),
     sourceClient = source?.client,
     sourceProject = source?.projectId;
+  const [onlyFiles, setOnlyFiles] = useState(false);
+  const [filePage, setFilePage] = useState<{ checkout: string; query: string; files: string[] }>();
+  const checkout = source?.fileSearch?.checkout;
+  const files = !!checkout && onlyFiles;
   const catalogRevision = metadataRevision;
   useEffect(() => {
     const focus = document.activeElement as HTMLElement | null;
@@ -404,10 +455,37 @@ function CommandPalette({
     setMatches([]);
     setMaterials([]);
     setMoreMaterials(false);
+    setFilePage(undefined);
     setSearching(false);
     setError("");
     if (!query.trim()) return;
     const abort = new AbortController();
+    if (files && sourceProject && checkout) {
+      const term = query.trim();
+      if (term.length < 2) return;
+      setSearching(true);
+      const timer = setTimeout(() => {
+        const params = new URLSearchParams({ checkout, q: term });
+        void api<{ checkout: string; files: string[] }>(
+          "/projects/" + encodeURIComponent(sourceProject) + "/files/find?" + params,
+          { signal: abort.signal },
+        )
+          .then((r) => {
+            if (abort.signal.aborted || r.checkout !== checkout) return;
+            setFilePage({ ...r, query: term });
+          })
+          .catch((e) => {
+            if (!abort.signal.aborted) setError(messageOf(e));
+          })
+          .finally(() => {
+            if (!abort.signal.aborted) setSearching(false);
+          });
+      }, 300);
+      return () => {
+        clearTimeout(timer);
+        abort.abort();
+      };
+    }
     const timer = setTimeout(() => {
       const params = new URLSearchParams({ q: query.trim() });
       if (!all && sourceClient) {
@@ -453,8 +531,10 @@ function CommandPalette({
       clearTimeout(timer);
       abort.abort();
     };
-  }, [query, all, sourceClient, sourceProject, catalogRevision]);
+  }, [query, all, sourceClient, sourceProject, catalogRevision, files, checkout]);
   const term = query.toLocaleLowerCase().trim();
+  const bindings = effectiveShortcuts(preferences.shortcuts);
+  const words = foldCommand(term).split(/\s+/);
   const pins = new Set(preferences.pinned.map(destinationKey));
   const known = new Map(allDestinations().map((d) => [destinationKey(d.ref), d]));
   const zero = [
@@ -471,59 +551,89 @@ function CommandPalette({
   const targets = (term ? [...matches, ...shared] : zero).slice(0, 40);
   const rows: {
     key: string;
+    icon?: string;
+    shortcut?: string;
     title: string;
     detail: string;
     run: () => void | Promise<void>;
     ref?: WorkspaceDestinationRef;
-  }[] = [
-    ...workspaceActions
-      .filter(
-        (a) =>
-          a.id !== "palette" &&
-          (a.id === "help" || !!action(a.id)) &&
-          a.label.toLocaleLowerCase().includes(term),
-      )
-      .map((a) => ({
-        key: a.id,
-        title: a.label,
-        detail: "Действие",
-        run: () => {
-          if (a.id === "help") window.dispatchEvent(new Event("workspace-command-help"));
-          else action(a.id)?.();
-        },
-      })),
-    ...targets.map((d) => ({
-      key: destinationKey(d.ref),
-      title: d.title,
-      detail: d.subtitle,
-      ref: d.ref,
-      run: () => openDestination(d.ref),
-    })),
-    ...materials.map((m, i) => ({
-      key: "material:" + i,
-      title: m.target.title,
-      detail: m.snippet,
-      run: () => onTarget(m.target),
-    })),
-    ...(term.length >= 2
-      ? [
-          {
-            key: "search-details",
-            title: moreMaterials
-              ? "Продолжить поиск по содержимому"
-              : "Подробный поиск по содержимому",
-            detail: "Выбрать тип материала и просмотреть следующие совпадения",
+  }[] = files
+    ? filePage && filePage.checkout === checkout && filePage.query === query.trim()
+      ? filePage.files.map((path) => {
+          const at = path.lastIndexOf("/");
+          return {
+            key: "file:" + path,
+            icon: "file",
+            title: path.slice(at + 1),
+            detail: at === -1 ? (source.fileSearch?.name ?? "Корень проекта") : path.slice(0, at),
             run: () => {
-              openContentSearch({
-                client: sourceClient ?? "codex",
-                projectId: all ? undefined : sourceProject,
-                query,
-              });
+              const current = currentSource();
+              if (
+                !current?.fileSearch ||
+                current.projectId !== sourceProject ||
+                current.fileSearch.checkout !== checkout
+              )
+                throw Error("Изменился проект. Повтори поиск.");
+              current.fileSearch.open(path);
             },
-          },
-        ]
-      : []),
-  ];
+          };
+        })
+      : []
+    : [
+        ...workspaceActions
+          .filter(
+            (a) =>
+              a.id !== "palette" &&
+              (a.id === "help" || !!action(a.id)) &&
+              words.every((word) =>
+                foldCommand(a.label + " " + (commandInfo[a.id]?.[1] ?? "")).includes(word),
+              ),
+          )
+          .map((a) => ({
+            key: a.id,
+            title: a.label,
+            icon: commandInfo[a.id]?.[0] ?? "bolt",
+            shortcut: bindings[a.id]
+              ?.replace("Primary", /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl")
+              .replaceAll("Key", ""),
+            detail: "",
+            run: () => {
+              if (a.id === "help") window.dispatchEvent(new Event("workspace-command-help"));
+              else action(a.id)?.();
+            },
+          })),
+        ...targets.map((d) => ({
+          key: destinationKey(d.ref),
+          title: d.title,
+          detail: d.subtitle,
+          ref: d.ref,
+          run: () => openDestination(d.ref),
+        })),
+        ...materials.map((m, i) => ({
+          key: "material:" + i,
+          title: m.target.title,
+          detail: m.snippet,
+          run: () => onTarget(m.target),
+        })),
+        ...(term.length >= 2
+          ? [
+              {
+                key: "search-details",
+                title: moreMaterials
+                  ? "Продолжить поиск по содержимому"
+                  : "Подробный поиск по содержимому",
+                detail: "Выбрать тип материала и просмотреть следующие совпадения",
+                run: () => {
+                  openContentSearch({
+                    client: sourceClient ?? "codex",
+                    projectId: all ? undefined : sourceProject,
+                    query,
+                  });
+                },
+              },
+            ]
+          : []),
+      ];
   if (!term) rows.sort((a, b) => Number(!!b.ref) - Number(!!a.ref));
   const run = async (index: number) => {
     const row = rows[index];
@@ -567,7 +677,7 @@ function CommandPalette({
           type="search"
           value={query}
           maxLength={120}
-          placeholder="Проект, диалог, файл или действие…"
+          placeholder={files ? "Имя файла или часть пути…" : "Проект, диалог или действие…"}
           aria-label="Найти место или действие"
           role="combobox"
           aria-expanded="true"
@@ -594,10 +704,45 @@ function CommandPalette({
             }
           }}
         />
-        <label>
-          <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />
-          Все доступные места и содержимое
-        </label>
+        <fieldset className="command-scope" aria-label="Область поиска">
+          <button
+            type="button"
+            aria-pressed={!files && !all}
+            onClick={() => {
+              setOnlyFiles(false);
+              setAll(false);
+              input.current?.focus();
+            }}
+          >
+            {sourceProject ? "В проекте" : "Здесь"}
+          </button>
+          <button
+            type="button"
+            aria-pressed={!files && all}
+            title="Все доступные места и содержимое"
+            onClick={() => {
+              setOnlyFiles(false);
+              setAll(true);
+              input.current?.focus();
+            }}
+          >
+            Везде
+          </button>
+          {source?.fileSearch && (
+            <button
+              type="button"
+              aria-pressed={files}
+              aria-label="Файлы в этом проекте"
+              onClick={() => {
+                setOnlyFiles(true);
+                input.current?.focus();
+              }}
+            >
+              <Icon name="folder" size={15} />
+              Файлы
+            </button>
+          )}
+        </fieldset>
       </div>
       <div
         className="command-list"
@@ -614,8 +759,18 @@ function CommandPalette({
               aria-selected={index === selected}
               onClick={() => void run(index)}
             >
-              <strong>{row.title}</strong>
-              <small>{row.detail}</small>
+              <Icon
+                name={
+                  row.icon ??
+                  (row.ref ? (row.ref.kind === "project" ? "folder" : "chat") : "search")
+                }
+                size={18}
+              />
+              <span className="command-text">
+                <strong>{row.title}</strong>
+                {row.detail && <small>{row.detail}</small>}
+              </span>
+              {row.shortcut && <kbd>{row.shortcut}</kbd>}
             </button>
             {row.ref && (
               <button
@@ -636,16 +791,22 @@ function CommandPalette({
             )}
           </div>
         ))}
-        {searching && <p role="status">Ищем в содержимом…</p>}
-        {!rows.length && !searching && <p>Совпадений нет.</p>}
+        {searching && <p role="status">{files ? "Ищем файлы…" : "Ищем в содержимом…"}</p>}
+        {!rows.length && !searching && !error && (
+          <p>
+            {files && query.trim().length < 2 ? "Введи хотя бы два символа." : "Совпадений нет."}
+          </p>
+        )}
       </div>
       <footer>
         <small>
-          {all
-            ? "Все доступные места · первые совпадения из сохранённых материалов"
-            : sourceProject
-              ? "Текущий проект · действия и сохранённые материалы"
-              : "Действия текущего пространства · недавние места"}
+          {files
+            ? source?.fileSearch?.name + " · до 24 файлов из индекса Codex"
+            : all
+              ? "Все доступные места · первые совпадения из сохранённых материалов"
+              : sourceProject
+                ? "Текущий проект · действия и сохранённые материалы"
+                : "Действия текущего пространства · недавние места"}
         </small>
         {error && <p role="alert">{error}</p>}
       </footer>

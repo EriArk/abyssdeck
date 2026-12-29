@@ -1,0 +1,218 @@
+.workspace .turn-details {
+  container: work-panel / inline-size;
+  flex: none;
+  min-width: 0;
+  max-height: min(28dvh, calc(var(--app-height, 100dvh) * 0.28), 240px);
+  scroll-padding-block: 6px;
+  padding-block: 8px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.turn-details p.work-timing,
+.work-timing > span,
+.work-agent-heading,
+.turn-details .native-plan > strong,
+.work-action-main,
+.work-agents li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.turn-details p.work-timing,
+.work-agent-heading,
+.work-action-main,
+.work-agents li {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+}
+.turn-details p.work-timing {
+  margin: 0 0 6px;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: normal;
+}
+.turn-details .work-activity {
+  margin-block: 4px 9px;
+  border-block-end: 1px solid var(--line);
+}
+.turn-details .work-activity ol,
+.turn-details .work-details {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+.turn-details .work-agents {
+  background: var(--row-hover);
+  border-radius: var(--control-curve);
+}
+.work-agent-heading {
+  flex: 1;
+  min-width: 0;
+}
+.work-agent-heading > span,
+.work-activity small,
+.command-output > small,
+.turn-details .native-diff > small {
+  color: var(--muted);
+  font-size: 13px;
+}
+.work-agents ul {
+  list-style: none;
+  margin: 0;
+  padding: 0 10px 6px;
+}
+.work-agents li {
+  border-top: 1px solid var(--line);
+  padding-block: 6px;
+}
+.work-action {
+  display: grid;
+  grid-template-columns: 17px minmax(0, 1fr);
+  gap: 1px 8px;
+  padding-block: 7px;
+}
+.work-action > svg {
+  margin-top: 2px;
+}
+.turn-details .work-action > small {
+  grid-column: 2;
+}
+.work-action + .work-action,
+.work-details > li + li {
+  border-top: 1px solid var(--line);
+}
+.work-details > li + li {
+  padding-block-start: 9px;
+  margin-block-start: 9px;
+}
+:is(.turn-details, .command-output) .work-status {
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+:is(.turn-details, .command-output)
+  .work-status:is(
+    [data-state="running"],
+    [data-state="inProgress"],
+    [data-state="started"],
+    [data-state="pendingInit"]
+  ) {
+  color: var(--accent);
+  font-weight: 600;
+}
+:is(.turn-details, .command-output)
+  .work-status:is(
+    [data-state="errored"],
+    [data-state="failed"],
+    [data-state="blocked"],
+    [data-state="notFound"],
+    [data-state="denied"],
+    [data-state="timedOut"]
+  ) {
+  color: var(--danger);
+  font-weight: 600;
+}
+.turn-details details > summary,
+.code-disclosure.command-output > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding-block: 6px;
+  font-size: 14px;
+  line-height: 1.4;
+  list-style: none;
+  color: var(--ink);
+}
+.turn-details .work-earlier > summary {
+  color: var(--accent);
+  font-size: 13px;
+}
+.turn-details .work-agents > summary {
+  padding-inline: 9px;
+  color: var(--ink);
+}
+.turn-details summary::-webkit-details-marker,
+.command-output summary::-webkit-details-marker {
+  display: none;
+}
+:is(.turn-details, .command-output) summary > svg {
+  flex: none;
+}
+:is(.turn-details, .command-output) summary > svg:last-child {
+  margin-inline-start: auto;
+  color: var(--muted);
+}
+.command-output[open] > summary > svg:last-child,
+.turn-details details[open] > summary > svg:last-child {
+  transform: rotate(90deg);
+}
+.turn-details .work-action > svg,
+.turn-details .native-plan > strong > svg,
+.turn-details .work-agents > summary > svg:first-child {
+  color: var(--accent);
+}
+:is(.turn-details, .command-output) summary:is(:hover, :focus-visible) {
+  background: var(--row-hover);
+  outline-offset: -2px;
+}
+.turn-details .native-plan li {
+  padding-inline-start: 24px;
+  min-width: 0;
+}
+.turn-details .native-plan li > span {
+  margin-inline-start: -24px;
+  text-align: center;
+  color: var(--accent);
+}
+.turn-details .code-disclosure,
+.code-disclosure.command-output {
+  min-width: 0;
+  border-radius: var(--control-curve);
+}
+.turn-details .code-disclosure > pre,
+.code-disclosure.command-output > pre {
+  padding: 10px 12px;
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.turn-details .code-disclosure > pre {
+  max-height: min(140px, 19dvh);
+}
+.turn-details .native-diff > small,
+.turn-details .work-activity > small,
+.code-disclosure.command-output > small {
+  display: block;
+  margin: 6px 10px;
+}
+.code-disclosure.command-output > .command-log-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-top: 1px solid var(--line);
+}
+.command-output .command-log-actions > button {
+  min-width: 0;
+  min-height: 44px;
+  margin-inline-start: auto;
+  white-space: normal;
+}
+@container work-panel (max-width: 330px) {
+  .turn-details .work-action-main,
+  .work-agent-heading {
+    column-gap: 6px;
+  }
+  .work-agent-heading > span {
+    font-size: 12px;
+  }
+}

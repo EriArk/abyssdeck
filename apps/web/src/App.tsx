@@ -26,6 +26,8 @@ import { CodexScheduleButton, CodexScheduleWindow } from "./CodexSchedules";
 import { CollaborationWindow, SpaceChatButton } from "./CollaborationSpaces";
 import type { RecoveryOutcome } from "./ConnectionRecovery";
 import { ContentSearch, type SearchRequest } from "./ContentSearch";
+import type { ToolRequest } from "./ContextUsage";
+import { openDevices } from "./DeviceWorkspaceHost";
 import { type LibraryChange, libraryEvent } from "./EntityMenu";
 import { GptLoadBoundary } from "./GptLoadBoundary";
 import { Icon } from "./icons";
@@ -76,6 +78,7 @@ import {
 } from "./WorkspaceCommands";
 import { WorkspaceHelp } from "./WorkspaceHelp";
 import { WorkspaceSettings } from "./WorkspaceSettings";
+import { rememberWorkDevice, workDestination } from "./workDevice";
 import { restoreWorkspaceWindow } from "./workspaceWindowRegistry";
 
 const GptWorkspace = lazy(() =>
@@ -242,11 +245,13 @@ function Workspace({
     scope: string;
   }>();
   const [machines, setMachines] = useState<Machine[]>([]),
-    [createProject, setCreateProject] = useState(false),
+    [createProject, setCreateProject] = useState<{ machineId?: string }>(),
     [syncing, setSyncing] = useState(false),
     [remoteImmersive, setRemoteImmersive] = useState(false),
     [resultOverlay, setResultOverlay] = useState(false);
   const threadRequest = useRef(0);
+  const [toolRequest, setToolRequest] = useState<ToolRequest>();
+  const consumeToolRequest = useCallback(() => setToolRequest(undefined), []);
   const [projectId, setProjectId] = useState(""),
     [threadId, setThreadId] = useState(""),
     [view, setView] = useState<View>("chat"),
@@ -351,7 +356,6 @@ function Workspace({
       /* Optional preference. */
     }
   }, [rightHidden]);
-  const [machine, setMachine] = useState<"checking" | "online" | "offline">("checking");
   const [results, setResults] = useState<Result[]>([]),
     [activity, setActivity] = useState<Activity[]>([]),
     [activityCursor, setActivityCursor] = useState<number | null>(null);
@@ -604,28 +608,37 @@ function Workspace({
       setBusy(false);
     }
   };
-  const loadThreads = useCallback(async (id: string, selected?: string | null) => {
-    const request = ++threadRequest.current;
-    const data = await api<{ threads: Thread[]; warning?: string }>(`/projects/${id}/threads`);
-    if (request !== threadRequest.current) return;
-    setThreads(data.threads);
-    setThreadGroups((groups) => ({ ...groups, [id]: data.threads }));
-    if (data.warning) setNotice(data.warning);
-    setThreadId((current) =>
-      selected === null
-        ? ""
-        : selected && data.threads.some((t) => t.id === selected)
-          ? selected
-          : data.threads.some((t) => t.id === current)
-            ? current
-            : (data.threads.find((t) => t.historyMode !== "saved")?.id ?? ""),
-    );
-  }, []);
+  const firstSnapshot = useRef(false);
+  const loadThreads = useCallback(
+    async (id: string, selected?: string | null, snapshot = false, forSwitch = false) => {
+      const request = ++threadRequest.current;
+      const data = await api<{ threads: Thread[]; warning?: string }>(
+        `/projects/${id}/threads${snapshot ? "?snapshot=1" : ""}`,
+      );
+      if (request !== threadRequest.current) return;
+      setThreads(data.threads);
+      setThreadGroups((groups) => ({ ...groups, [id]: data.threads }));
+      if (data.warning) setNotice(data.warning);
+      const selectable = data.threads.filter(
+        (t) => t.projectId === id && (!forSwitch || (t.historyMode !== "saved" && !t.bridgeDoctor)),
+      );
+      setThreadId((current) =>
+        selected === null
+          ? ""
+          : selected && selectable.some((t) => t.id === selected)
+            ? selected
+            : selectable.some((t) => t.id === current)
+              ? current
+              : (selectable.find((t) => t.historyMode !== "saved")?.id ?? ""),
+      );
+    },
+    [],
+  );
   useEffect(() => {
     void (async () => {
       try {
-        const [{ projects: list }, prefs, machineList] = await Promise.all([
-          api<{ projects: Project[] }>("/projects"),
+        const [{ projects: list, snapshot }, prefs, machineList] = await Promise.all([
+          api<{ projects: Project[]; snapshot?: boolean }>("/projects?snapshot=1"),
           api<
             CasePreferences &
               ThemeVariantPreferences &
@@ -636,8 +649,9 @@ function Workspace({
                 view?: View;
               }
           >("/preferences"),
-          api<{ machines: Machine[] }>("/machines"),
+          api<{ machines: Machine[] }>("/machines?snapshot=1"),
         ]);
+        firstSnapshot.current = !!snapshot;
         setMachines(machineList.machines);
         setProjects(list);
         if (prefs.theme) setTheme(prefs.theme);
@@ -655,6 +669,7 @@ function Workspace({
           await loadThreads(
             id,
             prefs.view === "overview" && !prefs.threadId ? null : (prefs.threadId ?? undefined),
+            !!snapshot,
           );
         setInitialized(true);
       } catch (e) {
@@ -683,11 +698,9 @@ function Workspace({
   useEffect(() => {
     if (!projectId || view === "overview") return;
     let disposed = false;
-    setMachine("checking");
     void api<{ available: boolean; code?: string }>(`/projects/${projectId}/status`)
       .then((s) => {
         if (!disposed) {
-          setMachine(s.available ? "online" : "offline");
           if (!s.available && s.code === "CODEX_LOGIN_REQUIRED")
             setNotice("На машине выполнения нужен вход в Codex.");
           if (
@@ -703,9 +716,7 @@ function Workspace({
             );
         }
       })
-      .catch(() => {
-        if (!disposed) setMachine("offline");
-      });
+      .catch(() => {});
     return () => {
       disposed = true;
     };
@@ -795,11 +806,14 @@ function Workspace({
         .catch((e) => setNotice(messageOf(e)));
     setClient("codex");
     setMachinePanel(false);
+    if (id !== projectId) setNotice("");
     if (id !== projectId) {
       setProjectId(id);
       setThreads(threadGroups[id] ?? []);
       setThreadId("");
-      void loadThreads(id).catch((e) => setNotice(messageOf(e)));
+      void loadThreads(id).catch((e) => {
+        if (selectionRef.current.projectId === id) setNotice(messageOf(e));
+      });
     }
     setView(remote ? "remote" : "chat");
     if (remote) setRightHidden(false);
@@ -1114,56 +1128,94 @@ function Workspace({
     void showTurn(target.turnId, target.messageId).catch((e) => setNotice(messageOf(e)));
   }, [pendingResultTurn, state.loading, state.thread.id]);
   const catalogWarning = useRef("");
-  const catalogRefreshPending = useRef(false);
+  const catalogRefreshPending = useRef(new Set<string>());
+  const currentProjects = useRef(projects);
+  currentProjects.current = projects;
   const refreshCatalog = useCallback(
-    async (force = false) => {
-      if (catalogRefreshPending.current) return;
-      catalogRefreshPending.current = true;
-      setSyncing(true);
-      try {
-        const data = await api<{
-          projects: Project[];
-          warnings?: string[];
-          machineWarnings?: { machineId: string; message: string }[];
-        }>(force ? "/projects?refresh=1" : "/projects");
-        setProjects(data.projects);
-        const selected = selectionRef.current;
-        const available = data.projects.filter((p) => !p.archived && !p.deleted);
-        const project =
-          available.find((p) => p.id === selected.projectId) ??
-          available.find((p) => !p.serverArchived);
-        const warning = data.machineWarnings
-          ? (data.machineWarnings.find((w) => w.machineId === project?.machineId)?.message ?? "")
-          : force
-            ? (data.warnings?.[0] ?? "")
-            : "";
-        const previous = catalogWarning.current;
-        catalogWarning.current = warning;
-        if (warning && (force || warning !== previous)) setNotice(warning);
-        else if (!warning && previous)
-          setNotice((current) => (current === previous ? "" : current));
-        if (project) {
-          setProjectId(project.id);
-          await loadThreads(project.id, selected.threadId);
-        } else {
-          setProjectId("");
-          setThreadId("");
-          setThreads([]);
+    async (force = false, targetMachine?: string) => {
+      const refresh = async (machineId: string) => {
+        if (catalogRefreshPending.current.has(machineId)) return;
+        catalogRefreshPending.current.add(machineId);
+        setSyncing(true);
+        const currentMachine = () =>
+          currentProjects.current.find((p) => p.id === selectionRef.current.projectId)?.machineId;
+        try {
+          const query = new URLSearchParams();
+          if (force) query.set("refresh", "1");
+          if (machineId) query.set("machineId", machineId);
+          const data = await api<{
+            projects: Project[];
+            warnings?: string[];
+            machineWarnings?: { machineId: string; message: string }[];
+          }>("/projects" + (query.size ? "?" + query : ""));
+          // Only merge rows from the machine which actually answered. A second
+          // response may have left the gateway before the first one arrived.
+          if (machineId) {
+            setProjects((old) => {
+              const pending = new Map(
+                data.projects.filter((p) => p.machineId === machineId).map((p) => [p.id, p]),
+              );
+              const rows = old.flatMap((p) => {
+                if (p.machineId !== machineId) return [p];
+                const next = pending.get(p.id);
+                pending.delete(p.id);
+                return next ? [next] : [];
+              });
+              return [...rows, ...pending.values()];
+            });
+            if (currentMachine() !== machineId) return;
+          } else setProjects(data.projects);
+          const selected = selectionRef.current;
+          const available = data.projects.filter(
+            (p) => !p.archived && !p.deleted && (!machineId || p.machineId === machineId),
+          );
+          const project =
+            available.find((p) => p.id === selected.projectId) ??
+            available.find((p) => !p.serverArchived);
+          const warning = data.machineWarnings
+            ? (data.machineWarnings.find((w) => w.machineId === project?.machineId)?.message ?? "")
+            : force
+              ? (data.warnings?.[0] ?? "")
+              : "";
+          const previous = catalogWarning.current;
+          catalogWarning.current = warning;
+          if (warning && (force || warning !== previous)) setNotice(warning);
+          else if (!warning && previous)
+            setNotice((current) => (current === previous ? "" : current));
+          if (project) {
+            setProjectId(project.id);
+            await loadThreads(project.id, selected.threadId);
+          } else {
+            setProjectId("");
+            setThreadId("");
+            setThreads([]);
+          }
+        } catch (e) {
+          if (!machineId || currentMachine() === machineId) setNotice(messageOf(e));
+        } finally {
+          catalogRefreshPending.current.delete(machineId);
+          if (!catalogRefreshPending.current.size) setSyncing(false);
         }
-      } catch (e) {
-        setNotice(messageOf(e));
-      } finally {
-        catalogRefreshPending.current = false;
-        setSyncing(false);
-      }
+      };
+      if (machines.some((m) => m.ownerServer))
+        await Promise.all(
+          machines
+            .filter((m) => !targetMachine || m.id === targetMachine)
+            .map((m) => refresh(m.id)),
+        );
+      else await refresh("");
     },
-    [loadThreads],
+    [loadThreads, machines],
   );
   useEffect(() => {
     if (!initialized) return;
     const update = () => {
       if (document.visibilityState === "visible") void refreshCatalog();
     };
+    if (firstSnapshot.current) {
+      firstSnapshot.current = false;
+      update();
+    }
     const timer = setInterval(update, 60000);
     document.addEventListener("visibilitychange", update);
     return () => {
@@ -1218,6 +1270,119 @@ function Workspace({
     )
       void refreshCatalog();
   }, [navigationState.state.library, refreshCatalog]);
+  const personalServer = spaces.mode === "personal" && machines.some((m) => m.ownerServer);
+  const sharedIds = new Set(
+    spaces.catalog.spaces.flatMap((s) => s.projects.map((p) => p.personalProjectId)),
+  );
+  const hiddenProjects = new Set(
+    navigationState.state.library
+      ?.filter((e) => e.kind === "project" && (e.archived || e.deleted))
+      .map((e) => e.id),
+  );
+  const personalChoices = personalServer
+    ? projects.filter(
+        (p) =>
+          !sharedIds.has(p.id) &&
+          machines.some((m) => m.id === p.machineId && !!m.ownerServer === !!p.ownerServer) &&
+          !hiddenProjects.has(p.id),
+      )
+    : [];
+  const onServer = !!project?.ownerServer;
+  const serverHeader = onServer && !doctorSelected && !spaceHome;
+  const serverChoice = personalChoices.some(
+    (p) => p.ownerServer && !p.archived && !p.deleted && !p.serverArchived,
+  );
+  const canSwitch =
+    serverChoice &&
+    personalChoices.some((p) => !p.ownerServer && !p.archived && !p.deleted && !p.serverArchived);
+  const switchingBlocked = !initialized || busy || sending;
+  const selectedPersonal =
+    initialized && !doctorSelected && personalChoices.some((p) => p.id === projectId);
+  const currentDeviceId =
+    selectedPersonal && !project?.archived && !project?.serverArchived && !project?.deleted
+      ? project?.machineId
+      : undefined;
+  const currentChatId =
+    selectedThread?.projectId === projectId &&
+    selectedThread.historyMode !== "saved" &&
+    !selectedThread.bridgeDoctor
+      ? selectedThread.id
+      : undefined;
+  const emptyDestination = !threadId && threadGroups[projectId]?.length === 0;
+  useEffect(() => {
+    if (currentDeviceId && (currentChatId || emptyDestination))
+      rememberWorkDevice(onServer, currentDeviceId, projectId, currentChatId ?? "");
+  }, [onServer, currentDeviceId, projectId, currentChatId, emptyDestination]);
+  const showWorkDevice = (server: boolean, remote = false) => {
+    if (switchingBlocked) return;
+    const destination = workDestination(personalChoices, server);
+    if (!destination) return;
+    const { project: next, thread: preferred } = destination;
+    if (remote && !next.remoteAvailable) return;
+    const list = threadGroups[next.id] ?? [];
+    const cached = list.find(
+      (t) =>
+        t.projectId === next.id &&
+        t.id === preferred &&
+        t.historyMode !== "saved" &&
+        !t.bridgeDoctor &&
+        !navigationState.state.library?.some(
+          (e) => e.kind === "thread" && e.id === t.id && (e.archived || e.deleted),
+        ),
+    );
+    ++threadRequest.current;
+    selectionRef.current = { projectId: next.id, threadId: cached?.id ?? "" };
+    setClient("codex");
+    setMachinePanel(false);
+    setOverviewId("");
+    setProjectGpt(null);
+    setNotice("");
+    setFocusTurn("");
+    setProjectId(next.id);
+    setThreads(list);
+    setThreadId(cached?.id ?? "");
+    setView(remote ? "remote" : "chat");
+    if (remote) setRightHidden(false);
+    // Validate the remembered thread against that project's saved list.
+    // This must not wait on the last machine or implicitly resume a writer.
+    void loadThreads(next.id, preferred, true, true).catch((e) => {
+      if (selectionRef.current.projectId === next.id) setNotice(messageOf(e));
+    });
+  };
+  // Keep the server target even if there is no computer to switch back to.
+  const workDevice =
+    canSwitch || (personalServer && onServer)
+      ? {
+          canSwitch,
+          server: onServer,
+          machineId: project?.machineId,
+          disabled: switchingBlocked,
+          toggle: () => showWorkDevice(!onServer),
+        }
+      : undefined;
+  const goToWorkDevice = (server: boolean, remote = false) => {
+    setDrawer(false);
+    showWorkDevice(server, remote);
+  };
+  const canOpenTools =
+    !spaceHome &&
+    project &&
+    !project.archived &&
+    !project.serverArchived &&
+    !project.deleted &&
+    threadId &&
+    state.thread.id === threadId &&
+    state.thread.projectId === projectId &&
+    !state.thread.bridgeDoctor &&
+    state.thread.historyMode !== "saved";
+  const openTool = (tab: ToolRequest["tab"]) => {
+    if (!canOpenTools) return;
+    setDrawer(false);
+    setOverviewId("");
+    setProjectGpt(null);
+    setView("chat");
+    setToolRequest({ threadId, projectId, tab });
+  };
   useWorkspaceCommandSource("global", {
     client,
     actions: {
@@ -1229,6 +1394,21 @@ function Workspace({
           ),
         );
       },
+      devices: () => {
+        setDrawer(false);
+        openDevices(client === "codex" ? workDevice?.machineId : undefined);
+      },
+      ...(serverChoice && !switchingBlocked
+        ? {
+            ...(onServer && canSwitch ? { "computer-home": () => goToWorkDevice(false) } : {}),
+            ...(!onServer || client !== "codex" || view !== "chat"
+              ? { "server-home": () => goToWorkDevice(true) }
+              : {}),
+            ...(machines.some((m) => m.ownerServer && m.remoteAvailable)
+              ? { "server-remote": () => goToWorkDevice(true, true) }
+              : {}),
+          }
+        : {}),
       settings: () => {
         setDrawer(false);
         setSettings(true);
@@ -1292,6 +1472,23 @@ function Workspace({
       ? {
           client: "codex",
           projectId: spaceHome ? undefined : projectId,
+          fileSearch:
+            !spaceHome &&
+            project?.fileSearchScope &&
+            !project.unassigned &&
+            !project.deleted &&
+            !project.archived &&
+            !project.serverArchived
+              ? {
+                  checkout: project.fileSearchScope,
+                  name: project.name,
+                  open: (path) => {
+                    setDrawer(false);
+                    setFileFocus((v) => ({ path, projectId: project.id, version: v.version + 1 }));
+                    setProjectTool("files", project.id);
+                  },
+                }
+              : undefined,
           actions: {
             ...(!spaceHome && project && !project.unassigned
               ? {
@@ -1326,6 +1523,21 @@ function Workspace({
                   },
                 }
               : {}),
+            ...(canOpenTools
+              ? {
+                  "codex-tools": () => openTool("tools"),
+                  "codex-goal": () => openTool("goal"),
+                  "codex-review": () => openTool("review"),
+                  "codex-compact": () => openTool("compact"),
+                  "codex-overview": () => openTool("overview"),
+                  "codex-related": () => openTool("related"),
+                  "codex-sections": () => openTool("sections"),
+                  "codex-processes": () => openTool("processes"),
+                  "codex-skills": () => openTool("skills"),
+                  "codex-memory": () => openTool("memory"),
+                }
+              : {}),
+            reports: () => openNotebook("reports"),
             notes: () => openNotebook(),
             tasks: () => openNotebook("tasks"),
             plans: () => openNotebook("plans"),
@@ -1373,7 +1585,7 @@ function Workspace({
       threadId={threadId}
       busy={busy}
       loading={!initialized || syncing}
-      machine={machine}
+      workDevice={workDevice}
       onExpand={expandProject}
       onNotebook={() => openNotebook()}
       onPlan={() => openNotebook("tasks")}
@@ -1383,7 +1595,7 @@ function Workspace({
       onNewThread={newThread}
       onNewProject={() => {
         setDrawer(false);
-        setCreateProject(true);
+        setCreateProject({ machineId: project?.machineId });
       }}
       onRefresh={() => void refreshCatalog(true)}
       onClose={() => setDrawer(false)}
@@ -1431,7 +1643,7 @@ function Workspace({
             }
           >
             <GptWorkspace
-              navigation={{ open: drawer, onChange: setDrawer }}
+              navigation={{ open: drawer, wide, onChange: setDrawer }}
               notificationTarget={notificationTarget}
               onNotificationHandled={notificationHandled}
               onCodex={() => switchWorkspaceMode("codex")}
@@ -1474,7 +1686,8 @@ function Workspace({
           <button
             type="button"
             className="icon-button menu-button"
-            aria-label="Открыть проекты"
+            aria-label={wide && !navCollapsed ? "Скрыть проекты" : "Открыть проекты"}
+            aria-expanded={wide ? !navCollapsed : drawer}
             onClick={() => {
               if (window.innerWidth >= 1100) setNavCollapsed((v) => !v);
               else setDrawer(true);
@@ -1485,6 +1698,8 @@ function Workspace({
           <button
             type="button"
             className="header-project overview-trigger"
+            data-server={serverHeader || undefined}
+            aria-description={serverHeader ? "На сервере" : undefined}
             aria-label={spaceHome ? "Обзор пространства" : "Обзор текущего проекта"}
             disabled={doctorSelected || (!spaceHome && (!project || project.unassigned))}
             onClick={() =>
@@ -1496,12 +1711,14 @@ function Workspace({
             }
           >
             <span>
-              <Icon name={doctorSelected ? "chat" : "folder"} size={17} />
-              {doctorSelected
-                ? "Bridge Doctor"
-                : spaceHome
-                  ? (selectedSpace?.title ?? "Общие пространства")
-                  : (project?.name ?? "Рабочее пространство")}
+              <Icon name={doctorSelected ? "chat" : serverHeader ? "server" : "folder"} size={17} />
+              <b className="workspace-name">
+                {doctorSelected
+                  ? "Bridge Doctor"
+                  : spaceHome
+                    ? (selectedSpace?.title ?? "Общие пространства")
+                    : (project?.name ?? "Рабочее пространство")}
+              </b>
             </span>
             <small>
               {doctorSelected
@@ -1667,6 +1884,71 @@ function Workspace({
         )}
         <main className="workspace-content" hidden={spaceHome}>
           <Chat
+            onRecent={(id) => void showTurn(id).catch((e) => setNotice(messageOf(e)))}
+            onRelated={(id) => selectThread(id, projectId)}
+            onSectionChange={(result) => {
+              if (result.projectId !== projectId || result.threadId !== threadId || !project)
+                return;
+              const machineId = project.machineId;
+              const update = (list: Thread[]) =>
+                list.map((t) => {
+                  if (t.historyMode === "saved") return t;
+                  if (
+                    result.kind === "move" &&
+                    t.id === result.threadId &&
+                    t.projectId === result.projectId
+                  )
+                    return { ...t, section: result.section ?? undefined };
+                  if (
+                    result.kind === "renameSection" &&
+                    result.section &&
+                    t.section?.id === result.section.id
+                  )
+                    return { ...t, section: result.section };
+                  return t;
+                });
+              setThreads(update);
+              setThreadGroups((groups) =>
+                Object.fromEntries(
+                  Object.entries(groups).map(([id, list]) => [
+                    id,
+                    projects.some((p) => p.id === id && p.machineId === machineId)
+                      ? update(list)
+                      : list,
+                  ]),
+                ),
+              );
+            }}
+            toolRequest={toolRequest}
+            consumeToolRequest={consumeToolRequest}
+            onFiles={project && !project.unassigned ? () => setProjectTool("files") : undefined}
+            onDesktop={
+              project?.ownerServer
+                ? () => {
+                    setView("remote");
+                    setRightHidden(false);
+                  }
+                : undefined
+            }
+            onFork={
+              project && !project.archived && !project.serverArchived && !project.deleted
+                ? (thread) => {
+                    const owner = thread.projectId;
+                    const add = (list: Thread[]) => [
+                      thread,
+                      ...list.filter((t) => t.id !== thread.id),
+                    ];
+                    setThreadGroups((groups) => ({ ...groups, [owner]: add(groups[owner] ?? []) }));
+                    if (
+                      selectionRef.current.threadId !== threadId ||
+                      selectionRef.current.projectId !== owner
+                    )
+                      return;
+                    setThreads(add);
+                    selectThread(thread.id, owner);
+                  }
+                : undefined
+            }
             onCapture={(message) =>
               setNotebook({
                 mode: "notes",
@@ -1695,6 +1977,8 @@ function Workspace({
               })
             }
             machineId={project?.machineId}
+            machineName={project?.machineName}
+            ownerServer={project?.ownerServer}
             projectId={projectId}
             threadId={threadId}
             state={state}
@@ -1910,23 +2194,26 @@ function Workspace({
             onNewProject={(seed) => {
               setSharedProjectSeed(seed);
               spaceProjectCreation.current = true;
-              setCreateProject(true);
+              setCreateProject({ machineId: project?.machineId });
             }}
           />
         )}
         <ProjectDialog
-          open={createProject}
+          open={!!createProject}
           seed={sharedProjectSeed}
+          preferredMachineId={createProject?.machineId ?? project?.machineId}
           machines={machines}
           onClose={() => {
             projectSetupGeneration.current++;
-            setCreateProject(false);
+            setCreateProject(undefined);
             setSharedProjectSeed(undefined);
             spaceProjectCreation.current = false;
           }}
           onCreated={async (p) => {
             const generation = projectSetupGeneration.current;
-            const data = await api<{ projects: Project[] }>("/projects?refresh=1");
+            const data = await api<{ projects: Project[] }>(
+              `/projects?refresh=1${p.machineId ? `&machineId=${encodeURIComponent(p.machineId)}` : ""}`,
+            );
             setProjects(data.projects);
             if (generation !== projectSetupGeneration.current) return;
             if (spaceProjectCreation.current) {
@@ -1970,6 +2257,21 @@ function Workspace({
           item.mode === "git" ? (
             <ProjectGit
               key={`git:${item.projectId}`}
+              reviewThread={
+                client === "codex" &&
+                item.projectId === projectId &&
+                threadId &&
+                state.thread.id === threadId &&
+                state.thread.projectId === item.projectId &&
+                !state.thread.bridgeDoctor &&
+                state.thread.historyMode !== "saved"
+                  ? {
+                      id: threadId,
+                      title: state.thread.title,
+                      blocked: writeBlocked || sending || state.loading,
+                    }
+                  : undefined
+              }
               projectId={item.projectId}
               projectName={item.projectName}
               onBack={() => setToolWindows((old) => old.filter((other) => other !== item))}
@@ -2023,11 +2325,15 @@ function Workspace({
           setSettings(false);
           openNotebookTarget(target);
         }}
-        onRefreshCodex={() => refreshCatalog(true)}
+        onRefreshCodex={(machineId) => refreshCatalog(true, machineId)}
       />
       {pcRemote && (
         <PcRemote
-          projects={projects}
+          projects={
+            client === "codex" && personalServer && project?.machineId
+              ? projects.filter((p) => p.machineId === project.machineId)
+              : projects
+          }
           machines={machines}
           projectId={projectId}
           threadId={client === "codex" ? threadId : ""}

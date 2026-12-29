@@ -71,7 +71,14 @@ export function ResultActions({ title, children }: { title: string; children: Re
           hidden={!open}
           style={position}
           onClick={(event) => {
-            if ((event.target as HTMLElement).closest("button,a")) setOpen(false);
+            // A nested save/share dialog also bubbles through this React portal.
+            // Keep its focus inside the dialog. On the actual menu action return to
+            // the row first so a new modal remembers a visible, stable opener.
+            if (!event.currentTarget.contains(event.target as Node)) return;
+            if ((event.target as HTMLElement).closest("button,a")) {
+              button.current?.focus({ preventScroll: true });
+              setOpen(false);
+            }
           }}
         >
           {children}

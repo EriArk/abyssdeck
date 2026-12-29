@@ -18,6 +18,7 @@ export async function inspectorProbe(
   | ProjectDiff
   | ProjectRepository
   | ProjectReleases
+  | { paths: string[] }
   | { path: string }
   | { path: string; data: string; oid: string }
 > {
@@ -84,11 +85,36 @@ export async function inspectorProbe(
     if (!stat.isFile()) fail();
     return { path: relative(file) };
   }
+  if (request.op === "validateFiles") {
+    const valid: string[] = [];
+    if (request.paths.length > 64) fail();
+    for (const value of request.paths) {
+      try {
+        const file = await scoped(value);
+        if (
+          relative(file) === value &&
+          (await fs.stat(file)).isFile() &&
+          (await scoped(value)) === file
+        )
+          valid.push(value);
+      } catch {
+        /* stale, hidden, linked or otherwise unreadable entries are never sent */
+      }
+      if (valid.length >= 24) break;
+    }
+    return { paths: valid };
+  }
+  if (request.op === "watchDirectory") {
+    const directory = await scoped(request.path);
+    if (!(await fs.stat(directory)).isDirectory()) fail();
+    return { path: relative(directory) };
+  }
   if (request.op === "directory") {
     const directory = await scoped(request.path),
       entries = [];
     let scanned = 0;
     const deadline = Date.now() + 10000;
+    const modifiedAtMs = Math.floor((await fs.stat(directory)).mtimeMs);
     const stream = await fs.opendir(directory);
     for await (const entry of stream) {
       if (++scanned > 5000) break;
@@ -130,6 +156,7 @@ export async function inspectorProbe(
     const offset = found >= 0 ? Math.floor(found / 100) * 100 : request.offset;
     return {
       path: relative(directory),
+      modifiedAtMs,
       offset,
       total: entries.length,
       entries: entries.slice(offset, offset + 100),

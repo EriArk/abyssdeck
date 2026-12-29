@@ -230,8 +230,8 @@
     border-radius: 0;
   }
   :root .mobile-tabs {
-    min-height: calc(62px + max(6px, var(--safe-bottom) - 18px));
-    padding: 8px max(12px, var(--safe-right)) max(6px, var(--safe-bottom) - 18px)
+    min-height: calc(62px + max(6px, var(--safe-bottom)));
+    padding: 8px max(12px, var(--safe-right)) max(6px, var(--safe-bottom))
       max(12px, var(--safe-left));
     gap: 6px;
     border-radius: 0 0 max(8px, var(--shell-bottom-radius) - 5px)
@@ -263,7 +263,7 @@
   :root .mobile-tabs {
     min-height: 52px;
     padding-top: 2px;
-    padding-bottom: max(4px, var(--safe-bottom) - 12px);
+    padding-bottom: max(4px, var(--safe-bottom));
   }
   :root .mobile-tabs > :is(button, a) {
     min-height: 44px;

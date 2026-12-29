@@ -14,6 +14,24 @@ import { ResultBatchActions, resultSelectable } from "./ResultBatchActions";
 import { ResultFilePreview } from "./ResultFilePreview";
 import { useWorkspaceDialog } from "./useWorkspaceDialog";
 import "./result-search.css";
+import "./resultSearchSurface.css";
+
+function matchedTitle(title: string, query: string) {
+  const term = query.trim().toLocaleLowerCase("ru");
+  if (!term) return title;
+  const start = title.toLocaleLowerCase("ru").indexOf(term);
+  const end = start + term.length;
+  // The server also matches normalized forms. Never replace the real name
+  // or highlight a different substring if normalized offsets don't line up.
+  if (start < 0 || title.slice(start, end).toLocaleLowerCase("ru") !== term) return title;
+  return (
+    <>
+      {title.slice(0, start)}
+      <mark>{title.slice(start, end)}</mark>
+      {title.slice(end)}
+    </>
+  );
+}
 
 export function ResultSearch({
   endpoint,
@@ -29,6 +47,7 @@ export function ResultSearch({
   onTurn?: (id: string, threadId?: string) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const input = useRef<HTMLInputElement>(null);
   useWorkspaceDialog(dialog, true, "result-search");
   const [query, setQuery] = useState(""),
     [category, setCategory] = useState<ResultSearchQuery["category"]>(
@@ -36,44 +55,63 @@ export function ResultSearch({
     ),
     [sort, setSort] = useState<ResultSearchQuery["sort"]>("newest");
   const [page, setPage] = useState<ResultSearchPage | null>(null),
-    [busy, setBusy] = useState(false),
+    [busy, setBusy] = useState(true),
     [error, setError] = useState("");
   const [selected, setSelected] = useState<ResultSearchHit | null>(null),
     [opened, setOpened] = useState<ResultItem | null>(null),
     [openError, setOpenError] = useState("");
   const [selecting, setSelecting] = useState(false);
   const [chosen, setChosen] = useState<ResultItem[]>([]);
-  const [selectBusy, setSelectBusy] = useState(false);
+  const chosenIds = new Set(chosen.map((item) => item.id));
+  const [adding, setAdding] = useState<ReadonlySet<string> | null>(null);
+  const selectBusy = adding !== null;
+  const [selectError, setSelectError] = useState("");
   const selectionRequest = useRef<AbortController | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: selection belongs to one exact Results endpoint.
   useEffect(() => {
     setChosen([]);
-    setSelectBusy(false);
-    return () => selectionRequest.current?.abort();
+    setAdding(null);
+    setSelectError("");
+    return () => {
+      selectionRequest.current?.abort();
+      selectionRequest.current = null;
+    };
   }, [endpoint]);
+  const resolveHit = async (hit: ResultSearchHit, signal: AbortSignal) => {
+    const item = await api<ResultItem>(`${endpoint}/${encodeURIComponent(hit.id)}`, { signal });
+    if (item.id !== hit.id || (hit.threadId && item.threadId && item.threadId !== hit.threadId))
+      throw new Error("Получен другой результат. Обновите поиск.");
+    return {
+      ...item,
+      threadId:
+        item.threadId ??
+        hit.threadId ??
+        endpoint.match(/\/(?:threads|conversations)\/([^/]+)\/results/)?.[1],
+    };
+  };
   const choose = async (hits: ResultSearchHit[]) => {
-    if (selectBusy) return;
+    if (selectionRequest.current || selectBusy) return;
+    const candidates = hits.filter((hit) => !chosenIds.has(hit.id)).slice(0, 100 - chosen.length);
+    if (!candidates.length) return;
     const controller = new AbortController();
     selectionRequest.current = controller;
-    setSelectBusy(true);
-    setError("");
+    // Reflect the tap immediately. Only confirmed items enter the batch actions.
+    setAdding(new Set(candidates.map((hit) => hit.id)));
+    setSelectError("");
     try {
       const items = [...chosen];
-      for (const hit of hits) {
-        if (items.some((item) => item.id === hit.id) || items.length >= 100) continue;
-        const item = await api<ResultItem>(endpoint + "/" + encodeURIComponent(hit.id), {
-          signal: controller.signal,
-        });
-        item.threadId ??=
-          hit.threadId ?? endpoint.match(/\/(?:threads|conversations)\/([^/]+)\/results/)?.[1];
+      for (const hit of candidates) {
+        if (controller.signal.aborted) return;
+        const item = await resolveHit(hit, controller.signal);
         if (!resultSelectable(item)) throw new Error("Этот результат нельзя добавить в пакет.");
         items.push(item);
       }
       if (!controller.signal.aborted) setChosen(items);
     } catch (e) {
-      if (!controller.signal.aborted) setError(messageOf(e));
+      if (!controller.signal.aborted) setSelectError(messageOf(e));
     } finally {
-      if (!controller.signal.aborted) setSelectBusy(false);
+      if (selectionRequest.current === controller) selectionRequest.current = null;
+      if (!controller.signal.aborted) setAdding(null);
     }
   };
   const pending = useRef<AbortController | null>(null),
@@ -92,7 +130,7 @@ export function ResultSearch({
     const params = new URLSearchParams({ q: query.trim(), category, sort });
     if (more && page?.nextCursor) params.set("cursor", page.nextCursor);
     try {
-      const next = await api<ResultSearchPage>(endpoint + "/search?" + params, {
+      const next = await api<ResultSearchPage>(`${endpoint}/search?${params}`, {
         signal: controller.signal,
       });
       if (controller.signal.aborted || activeScope.current !== captured) return;
@@ -110,6 +148,13 @@ export function ResultSearch({
     } catch (e) {
       if (controller.signal.aborted || activeScope.current !== captured) return;
       if (more && e instanceof ApiError && e.code === "RESULTS_CHANGED") {
+        // A replaced branch invalidates file references, even in the same chat.
+        selectionRequest.current?.abort();
+        selectionRequest.current = null;
+        opening.current?.abort();
+        setAdding(null);
+        setChosen([]);
+        setSelectError("");
         setSelected(null);
         setOpened(null);
         setPage(null);
@@ -146,15 +191,8 @@ export function ResultSearch({
     setOpened(null);
     setOpenError("");
     try {
-      const item = await api<ResultItem>(endpoint + "/" + encodeURIComponent(hit.id), {
-        signal: controller.signal,
-      });
-      if (!controller.signal.aborted)
-        setOpened({
-          ...item,
-          threadId:
-            item.threadId ?? endpoint.match(/\/(?:threads|conversations)\/([^/]+)\/results/)?.[1],
-        });
+      const item = await resolveHit(hit, controller.signal);
+      if (!controller.signal.aborted) setOpened(item);
     } catch (e) {
       if (!controller.signal.aborted) setOpenError(messageOf(e));
     }
@@ -164,12 +202,18 @@ export function ResultSearch({
     setSelected(null);
     setOpened(null);
   };
-  const index = page?.items.findIndex((item) => item.id === selected?.id) ?? -1;
+  const hits = page?.items ?? [];
+  const index = hits.findIndex((item) => item.id === selected?.id);
+  const previous = hits[index - 1];
+  const next = hits[index + 1];
+  const turnId = opened?.turnId;
+  const filtered = !!query.trim() || category !== "all";
   return createPortal(
     <>
       <dialog
         ref={dialog}
         className="result-search-dialog workspace-window"
+        data-window-source={endpoint}
         aria-label="Поиск файлов в результатах"
         tabIndex={-1}
         onCancel={(e) => {
@@ -179,84 +223,120 @@ export function ResultSearch({
       >
         <header>
           <Icon name="search" />
-          <h2>Файлы в результатах</h2>
+          <h2>Поиск файлов</h2>
           {pageWorkspace && (
             <button
               type="button"
               className="icon-button"
               aria-label="Выбрать несколько найденных файлов"
+              title={selecting ? "Завершить выбор" : "Выбрать несколько файлов"}
               aria-pressed={selecting}
               onClick={() => setSelecting((v) => !v)}
             >
-              <Icon name="check" />
+              <Icon name="select" />
             </button>
           )}
           <button
             type="button"
             className="icon-button"
             aria-label="Закрыть поиск результатов"
+            title="Закрыть поиск"
             onClick={onClose}
           >
             <Icon name="close" />
           </button>
         </header>
-        <div className="result-search-controls">
-          <input
-            type="search"
-            aria-label="Название файла"
-            placeholder="Название или расширение файла…"
-            maxLength={120}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          <select
-            aria-label="Тип результатов"
-            value={category}
-            onChange={(e) => setCategory(e.target.value as ResultSearchQuery["category"])}
-          >
-            <option value="all">Все файлы</option>
-            <option value="files">Файлы</option>
-            <option value="images">Изображения</option>
-          </select>
-          <select
-            aria-label="Порядок результатов"
-            value={sort}
-            onChange={(e) => setSort(e.target.value as ResultSearchQuery["sort"])}
-          >
-            <option value="newest">Сначала новые</option>
-            <option value="oldest">Сначала старые</option>
-            <option value="name">По имени</option>
-          </select>
+        <div className="result-search-tools">
+          <div className="result-search-controls">
+            <div className="result-search-field">
+              <input
+                ref={input}
+                type="search"
+                enterKeyHint="search"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                aria-label="Название файла"
+                placeholder="Имя или расширение"
+                maxLength={120}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur();
+                }}
+              />
+              {query && (
+                <button
+                  type="button"
+                  className="icon-button"
+                  aria-label="Очистить запрос"
+                  title="Очистить запрос"
+                  onClick={() => {
+                    setQuery("");
+                    input.current?.focus({ preventScroll: true });
+                  }}
+                >
+                  <Icon name="close" size={17} />
+                </button>
+              )}
+            </div>
+            <select
+              aria-label="Тип результатов"
+              value={category}
+              onChange={(e) => setCategory(e.target.value as ResultSearchQuery["category"])}
+            >
+              <option value="all">Все типы</option>
+              <option value="files">Файлы</option>
+              <option value="images">Изображения</option>
+            </select>
+            <select
+              aria-label="Порядок результатов"
+              value={sort}
+              onChange={(e) => setSort(e.target.value as ResultSearchQuery["sort"])}
+            >
+              <option value="newest">С новых</option>
+              <option value="oldest">Со старых</option>
+              <option value="name">По имени</option>
+            </select>
+          </div>
+          <div className="result-search-batch" hidden={!selecting}>
+            <button
+              type="button"
+              className="secondary"
+              disabled={
+                selectBusy || chosen.length >= 100 || !hits.some((item) => !chosenIds.has(item.id))
+              }
+              onClick={() => void choose(hits)}
+            >
+              {selectBusy
+                ? "Добавляем файлы…"
+                : chosen.length >= 100
+                  ? "Выбрано 100 файлов"
+                  : "Выбрать найденные на странице"}
+            </button>
+            {selectError && <p role="status">{selectError}</p>}
+            <ResultBatchActions
+              client={/^(?:\/api)?\/gpt\//.test(endpoint) ? "gpt" : "codex"}
+              items={[]}
+              selected={chosen}
+              onSelect={setChosen}
+              onClose={() => setSelecting(false)}
+              hideSelectLoaded
+              loading={selectBusy}
+            />
+          </div>
         </div>
-        <div className="result-search-batch" hidden={!selecting}>
-          <button
-            type="button"
-            className="secondary"
-            disabled={selectBusy || !page?.items.length}
-            onClick={() => void choose(page!.items)}
-          >
-            {selectBusy ? "Добавляем файлы…" : "Выбрать найденные на странице"}
-          </button>
-          <ResultBatchActions
-            client={/^(?:\/api)?\/gpt\//.test(endpoint) ? "gpt" : "codex"}
-            items={[]}
-            selected={chosen}
-            onSelect={setChosen}
-            onClose={() => setSelecting(false)}
-            hideSelectLoaded
-            loading={selectBusy}
-          />
-        </div>
-        <div className="result-search-list" ref={scroll}>
-          {page?.items.map((hit) => (
+        <div className="result-search-list" ref={scroll} aria-busy={busy}>
+          {hits.map((hit) => (
             <div className="result-search-row" data-selecting={selecting} key={hit.id}>
               {selecting && (
                 <label className="result-search-check">
                   <input
                     type="checkbox"
                     aria-label={`Выбрать ${hit.title}`}
-                    checked={chosen.some((item) => item.id === hit.id)}
-                    disabled={selectBusy}
+                    checked={chosenIds.has(hit.id) || !!adding?.has(hit.id)}
+                    aria-busy={adding?.has(hit.id)}
+                    disabled={selectBusy || (chosen.length >= 100 && !chosenIds.has(hit.id))}
                     onChange={(e) =>
                       e.target.checked
                         ? void choose([hit])
@@ -270,24 +350,27 @@ export function ResultSearch({
                 className="result-search-open"
                 onClick={() => void open(hit)}
                 aria-label={`Открыть ${hit.title}`}
+                title={hit.title}
               >
                 <Icon name={hit.type === "image" ? "image" : "file"} />
                 <span>
-                  <strong>{hit.title}</strong>
+                  <strong>{matchedTitle(hit.title, query)}</strong>
                   <small>
-                    {hit.threadTitle ? hit.threadTitle + " · " : ""}
-                    {new Date(hit.createdAt).toLocaleString("ru", {
-                      day: "numeric",
-                      month: "short",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
+                    {hit.threadTitle && <span title={hit.threadTitle}>{hit.threadTitle}</span>}
+                    <time dateTime={hit.createdAt}>
+                      {new Date(hit.createdAt).toLocaleString("ru", {
+                        day: "numeric",
+                        month: "short",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </time>
                   </small>
                 </span>
               </button>
               <button
                 type="button"
-                className="icon-button"
+                className="icon-button result-search-reveal"
                 aria-label={`В ленте: ${hit.title}`}
                 title="Показать в ленте результатов"
                 onClick={() => {
@@ -295,13 +378,18 @@ export function ResultSearch({
                   onClose();
                 }}
               >
-                <Icon name="results" />
+                <Icon name="results" size={18} />
+                <span>В ленте</span>
               </button>
             </div>
           ))}
-          {busy && <p role="status">Ищем…</p>}
+          {busy && (
+            <p role="status" className="result-search-message">
+              Ищем…
+            </p>
+          )}
           {error && (
-            <p role="status">
+            <p role="status" className="result-search-message">
               {error}{" "}
               <button type="button" className="secondary" onClick={() => void load(!!page)}>
                 Повторить
@@ -309,11 +397,33 @@ export function ResultSearch({
             </p>
           )}
           {!busy && !error && page && !page.items.length && (
-            <p>
-              {page.nextCursor ? "В проверенной части совпадений нет." : "Подходящих файлов нет."}
-            </p>
+            <div className="result-search-message" role="status">
+              <strong>
+                {page.nextCursor
+                  ? "Пока нет совпадений"
+                  : filtered
+                    ? "Ничего не найдено"
+                    : "В этом чате пока нет файлов и изображений"}
+              </strong>
+              {page.nextCursor ? (
+                <span>Проверено {page.scanned}. Можно продолжить поиск.</span>
+              ) : (
+                filtered && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    onClick={() => {
+                      setQuery("");
+                      setCategory("all");
+                    }}
+                  >
+                    Сбросить фильтры
+                  </button>
+                )
+              )}
+            </div>
           )}
-          {page?.nextCursor && page.items.length < 200 && (
+          {!error && page?.nextCursor && page.items.length < 200 && (
             <button
               type="button"
               className="secondary result-search-more"
@@ -328,11 +438,14 @@ export function ResultSearch({
           )}
         </div>
         <footer>
-          <small>По названиям · {page?.items.length ?? 0} найдено</small>
+          <small aria-live="polite">
+            {page ? `${page.nextCursor ? "Показано" : "Найдено"} ${hits.length}` : null}
+          </small>
           <button
             type="button"
             className="icon-button"
             aria-label="Обновить поиск результатов"
+            title="Обновить поиск"
             disabled={busy}
             onClick={() => {
               setPage(null);
@@ -354,18 +467,15 @@ export function ResultSearch({
               ? undefined
               : {
                   index,
-                  count: page?.items.length ?? 0,
-                  previous: index > 0 ? () => void open(page!.items[index - 1]!) : undefined,
-                  next:
-                    index + 1 < (page?.items.length ?? 0)
-                      ? () => void open(page!.items[index + 1]!)
-                      : undefined,
+                  count: hits.length,
+                  previous: previous ? () => void open(previous) : undefined,
+                  next: next ? () => void open(next) : undefined,
                 }
           }
           onSource={
-            opened?.turnId && onTurn
+            turnId && onTurn
               ? () => {
-                  onTurn(opened.turnId!, opened.threadId);
+                  onTurn(turnId, opened?.threadId);
                   onClose();
                 }
               : undefined

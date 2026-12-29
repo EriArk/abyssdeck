@@ -92,23 +92,37 @@ export type ProjectSetupSeed = {
 type ProjectDialogProps = {
   open: boolean;
   machines: Machine[];
+  preferredMachineId?: string;
   onClose: () => void;
   onCreated: (project: Project) => Promise<void>;
   seed?: ProjectSetupSeed;
 };
 export function ProjectDialog(props: ProjectDialogProps) {
-  const scope = props.seed ? `${props.seed.scope}:${props.seed.repository}` : "personal";
+  // Keep the original personal key for existing PC drafts and operation
+  // receipts. Switching destinations must never rewrite an existing path.
+  const host = props.machines.find((m) => m.ownerServer && m.id === props.preferredMachineId);
+  const scope = props.seed
+    ? `${props.seed.scope}:${props.seed.repository}`
+    : host
+      ? `owner-server:${host.id}`
+      : "personal";
   return <ProjectDialogContent key={scope} {...props} draftScope={scope} />;
 }
 function ProjectDialogContent({
   open,
   machines,
+  preferredMachineId,
   onClose,
   onCreated,
   seed,
   draftScope,
 }: ProjectDialogProps & { draftScope: string }) {
-  const storageKey = seed ? `${draftKey}:${encodeURIComponent(draftScope)}` : draftKey;
+  const storageKey =
+    draftScope === "personal"
+      ? draftKey
+      : seed
+        ? `${draftKey}:${encodeURIComponent(draftScope)}`
+        : `${draftKey}:owner:${encodeURIComponent(draftScope)}`;
   const restored = useRef(restore(storageKey));
   const matchesSeed = useCallback(
     (value: ProjectSetupInput) =>
@@ -161,7 +175,10 @@ function ProjectDialogContent({
     persistedOperation = useRef<string>(restored.current?.operationId || seed?.receiptId || "");
   const [restoringOperation, setRestoringOperation] = useState(!!persistedOperation.current);
   openRef.current = open;
-  const machine = machines.find((m) => m.id === input.machineId) ?? machines[0];
+  const machine = input.machineId
+    ? machines.find((m) => m.id === input.machineId)
+    : (machines.find((m) => m.id === preferredMachineId) ?? machines[0]);
+  const machineNames = new Map(machines.map((m) => [m.id, m.name]));
   const locked =
     busy ||
     restoringOperation ||
@@ -198,7 +215,7 @@ function ProjectDialogContent({
     setStep(0);
   }, [open, seed, machine?.id, setField]);
   useEffect(() => {
-    if (!machine) return;
+    if (!open || !machine) return;
     setInput((old) => ({
       ...old,
       machineId: machine.id,
@@ -214,7 +231,7 @@ function ProjectDialogContent({
           }
         : {}),
     }));
-  }, [machine, editedPath, input.name, input.createDirectory]);
+  }, [open, machine, editedPath, input.name, input.createDirectory]);
   useEffect(() => {
     if (!open) return;
     try {
@@ -577,38 +594,48 @@ function ProjectDialogContent({
                 placeholder="Название проекта"
               />
             </label>
+            <label className="field-label">
+              Где работать
+              <select
+                aria-label="Компьютер проекта"
+                value={machine?.id ?? ""}
+                disabled={locked}
+                onChange={(e) => {
+                  folderGeneration.current++;
+                  repoGeneration.current++;
+                  setBrowsing(false);
+                  setRepoBusy(false);
+                  setEditedPath(false);
+                  setBrowse(null);
+                  setRepos([]);
+                  setField({
+                    machineId: e.target.value,
+                    repository: {
+                      ...input.repository,
+                      owner: seed?.repository ? input.repository.owner : "",
+                    },
+                  });
+                }}
+              >
+                {!machine && (
+                  <option disabled value="">
+                    Выбери устройство
+                  </option>
+                )}
+                {machines.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {machine?.ownerServer && (
+              <small className="setup-machine-note">
+                Проект сохранится на сервере и будет доступен без подключения к ПК.
+              </small>
+            )}
             <details className="setup-advanced">
-              <summary>Компьютер и настройки</summary>
-              <label className="field-label">
-                Компьютер
-                <select
-                  aria-label="Компьютер проекта"
-                  value={machine?.id ?? ""}
-                  disabled={locked}
-                  onChange={(e) => {
-                    folderGeneration.current++;
-                    repoGeneration.current++;
-                    setBrowsing(false);
-                    setRepoBusy(false);
-                    setEditedPath(false);
-                    setBrowse(null);
-                    setRepos([]);
-                    setField({
-                      machineId: e.target.value,
-                      repository: {
-                        ...input.repository,
-                        owner: seed?.repository ? input.repository.owner : "",
-                      },
-                    });
-                  }}
-                >
-                  {machines.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <summary>Настройки агента</summary>
               <fieldset disabled={locked} className="agent-setup-fields">
                 <AdvancedAgentSettings
                   value={input.agentProfile ?? null}
@@ -636,7 +663,12 @@ function ProjectDialogContent({
                     <Icon name="folder" />
                     <span>
                       {row.input.name}
-                      <small>{labels[row.phase] ?? "Проверить состояние"}</small>
+                      <small>
+                        {machines.length > 1 && machineNames.has(row.input.machineId)
+                          ? machineNames.get(row.input.machineId) + " · "
+                          : ""}
+                        {labels[row.phase] ?? "Проверить состояние"}
+                      </small>
                     </span>
                     <Icon name="chevron" />
                   </button>

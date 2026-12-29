@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium, expect, webkit } from "@playwright/test";
 import { handoffFixture } from "./handoff-fixture.mjs";
+import { visitSetting } from "./settings-page.fixture.mjs";
 
 const origin = "http://127.0.0.1:18896";
 for (const [engine, type] of [
@@ -52,6 +53,8 @@ for (const [engine, type] of [
   page.on("pageerror", (e) => errors.push(e.message));
   const button = (name) =>
     page.getByRole("button", { name, exact: true }).filter({ visible: true }).first();
+  const swatch = (name) =>
+    page.locator(".case-color-options").getByRole("button", { name, exact: true });
   const openSettings = async (target = page) => {
     await expect(target.locator('.workspace-header [aria-label="Настройки"]')).toHaveCount(0);
     const settings = target
@@ -93,7 +96,7 @@ for (const [engine, type] of [
     await composer.blur();
     for (const theme of ["organizer", "classic-dark", "hitech-2000s", "crt-green"]) {
       await openSettings();
-      await page.locator('.settings-browser[open] [data-category="appearance"]').click();
+      await visitSetting(page);
       await page.locator(`.settings-dialog .theme-option.${theme} input`).check();
       for (const [label, id] of [
         ["Чёрный", "graphite"],
@@ -109,18 +112,18 @@ for (const [engine, type] of [
         ["Зелёный", "green"],
         ["Бирюзовый", "turquoise"],
       ]) {
-        const preview = await button(label).evaluate((el) => {
+        const preview = await swatch(label).evaluate((el) => {
           const style = getComputedStyle(el);
           return { image: style.backgroundImage, color: style.backgroundColor, ink: style.color };
         });
-        await button(label).click();
-        await expect(button(label)).toBeEnabled();
+        await swatch(label).click();
+        await expect(swatch(label)).toBeEnabled();
         await expect(page.locator("html")).toHaveAttribute("data-case-color", id);
         if (["crt-green", "hitech-2000s"].includes(theme)) {
           await expect
             .poll(() =>
               page
-                .locator(".workspace-header")
+                .locator('.workspace:not([data-remote-immersive="true"])')
                 .evaluate((el) => getComputedStyle(el).backgroundImage),
             )
             .toBe(preview.image);
@@ -152,8 +155,8 @@ for (const [engine, type] of [
         );
       }
       if (theme === "crt-green") {
-        await button("Зелёный").click();
-        await expect(button("Зелёный")).toBeEnabled();
+        await swatch("Зелёный").click();
+        await expect(swatch("Зелёный")).toBeEnabled();
       }
       await shot(`${theme}-settings-phone`);
       await button("Закрыть настройки").click();
@@ -195,18 +198,18 @@ for (const [engine, type] of [
     }
     // A failed preference write rolls back the preview and stays explicitly retryable.
     await openSettings();
-    await page.locator('.settings-browser[open] [data-category="appearance"]').click();
+    await visitSetting(page);
     await page.route("**/api/preferences", (route) =>
       route.request().method() === "PATCH"
         ? route.fulfill({ status: 503, json: { code: "TEST_UNAVAILABLE", message: "Unavailable" } })
         : route.continue(),
     );
-    await button("Красный").click();
+    await swatch("Красный").click();
     await expect(page.locator(".case-color-error")).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("data-case-color", "green");
     await page.unroute("**/api/preferences");
-    await button("Красный").click();
-    await expect(button("Красный")).toBeEnabled();
+    await swatch("Красный").click();
+    await expect(swatch("Красный")).toBeEnabled();
     await expect(page.locator(".case-color-error")).toHaveCount(0);
     await button("Закрыть настройки").click();
     await page.reload();
@@ -223,7 +226,7 @@ for (const [engine, type] of [
       await other.goto(origin);
       await expect(other.locator("html")).toHaveAttribute("data-case-color", "red");
       await openSettings(other);
-      await other.locator('.settings-browser[open] [data-category="appearance"]').click();
+      await visitSetting(other);
       await other.locator(".settings-dialog .theme-option.hitech-2000s input").check();
       await expect(other.locator("html")).toHaveAttribute("data-case-color", "turquoise");
       for (const theme of ["organizer", "classic-dark"]) {
@@ -285,7 +288,8 @@ for (const [engine, type] of [
     });
     await button("Открыть проекты").click();
     await button("Переключиться на GPT").click();
-    if (!(await button("Дизайн и материалы").isVisible())) await button("Открыть проекты").click();
+    // A compact mode switch opens the destination drawer before GPT data arrives.
+    await expect(page.locator(".project-sheet[open]")).toBeVisible();
     await button("Дизайн и материалы").click();
     await expect(page.locator(".project-sheet[open]")).toHaveCount(0);
     await expect(page.locator(".gpt-chat .message-body").first()).toContainText(
@@ -296,7 +300,7 @@ for (const [engine, type] of [
     await gpt.blur();
     await expect(gpt).toHaveValue("Черновик GPT тоже остаётся");
     await openSettings();
-    await page.locator('.settings-browser[open] [data-category="appearance"]').click();
+    await visitSetting(page);
     assert.equal(
       await page.evaluate(
         () => JSON.parse(sessionStorage.getItem("gpt-draft-polymer-gpt") ?? "{}").text,
@@ -304,7 +308,7 @@ for (const [engine, type] of [
       "Черновик GPT тоже остаётся",
       "Saved GPT draft before appearance change",
     );
-    await page.locator(".gpt-settings .theme-option.hitech-2000s input").check();
+    await page.locator(".settings-dialog .theme-option.hitech-2000s input").check();
     assert.equal(
       await page.evaluate(
         () => JSON.parse(sessionStorage.getItem("gpt-draft-polymer-gpt") ?? "{}").text,
@@ -313,8 +317,8 @@ for (const [engine, type] of [
       "Saved GPT draft after theme change",
     );
     await expect(page.locator("html")).toHaveAttribute("data-case-color", "turquoise");
-    await button("Синий").click();
-    await expect(button("Синий")).toBeEnabled();
+    await swatch("Синий").click();
+    await expect(swatch("Синий")).toBeEnabled();
     assert.equal(
       await page.evaluate(
         () => JSON.parse(sessionStorage.getItem("gpt-draft-polymer-gpt") ?? "{}").text,

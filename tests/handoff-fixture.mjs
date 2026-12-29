@@ -14,7 +14,7 @@ export const origin = "https://handoff.test";
 export const settings = { model: "qa-model", effort: "high", mode: "default", access: "workspace" };
 export async function handoffFixture(
   publicOrigin = origin,
-  webRoot = resolve("apps/web/dist"),
+  webRoot = resolve(process.env.ABYSSDECK_TEST_WEB_ROOT ?? "apps/web/dist"),
   appOptions = {},
 ) {
   const root = await mkdtemp(join(tmpdir(), "codex-handoff-"));

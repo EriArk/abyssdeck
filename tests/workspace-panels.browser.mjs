@@ -46,24 +46,45 @@ for (const [engine, type] of [
           side === "left" ? ":scope > .desktop-nav" : ":scope > .workspace-content > .support-pane",
         );
         const button = root.getByRole("button", {
-          name: side === "left" ? "Открыть проекты" : "Скрыть правую панель",
+          name: side === "left" ? "Скрыть проекты" : "Скрыть правую панель",
           exact: true,
         });
         await expect(pane).toBeVisible();
         await page.waitForTimeout(800);
         const before = (await pane.boundingBox()).width;
-        await button.evaluate((node) => node.click());
-        const samples = await pane.evaluate(async (node) => {
-          const widths = [];
-          const start = performance.now();
-          while (performance.now() - start < 320) {
-            widths.push(node.getBoundingClientRect().width);
-            await new Promise(requestAnimationFrame);
-          }
+        // On a busy WebKit worker the next paint can be later than the entire
+        // transition. Seek the actual track in the same task as the click.
+        const samples = await button.evaluate(async (node, side) => {
+          const root = node.closest(".workspace");
+          const target = root.querySelector(
+            side === "left"
+              ? ":scope > .desktop-nav"
+              : ":scope > .workspace-content > .support-pane",
+          );
+          node.click();
+          await Promise.resolve();
+          const track = side === "left" ? root : target;
+          const moving = track
+            .getAnimations()
+            .find((motion) =>
+              motion.effect
+                .getKeyframes()
+                .some((frame) =>
+                  side === "left" ? "gridTemplateColumns" in frame : "width" in frame,
+                ),
+            );
+          if (!moving) throw new Error("Missing panel animation for " + side);
+          const duration = moving.effect.getComputedTiming().duration;
+          moving.pause();
+          const widths = [0.1, 0.35, 0.65].map((fraction) => {
+            moving.currentTime = duration * fraction;
+            return target.getBoundingClientRect().width;
+          });
+          moving.play();
           return widths;
-        });
+        }, side);
         assert(
-          samples.some((width) => width > 5 && width < before - 5),
+          samples.some((width) => width > 5 && width < before - 5) && samples[0] > samples[2],
           `${client} ${side} has intermediate widths: ${samples}`,
         );
         await expect(pane).toBeHidden();
@@ -124,7 +145,7 @@ for (const [engine, type] of [
     );
     await expect(files).toBeHidden();
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.getByRole("button", { name: "Открыть проекты", exact: true }).click();
+    await page.getByRole("button", { name: "Скрыть проекты", exact: true }).click();
     await expect(page.locator(".desktop-nav")).toBeHidden();
     assert.equal(await page.locator(".workspace").getAttribute("data-panels-moving"), null);
     await page.getByRole("button", { name: "Скрыть правую панель", exact: true }).click();

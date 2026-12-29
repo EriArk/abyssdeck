@@ -6,6 +6,7 @@ import { ApiError, api, messageOf } from "./api";
 import { readAttentionView, saveAttentionView } from "./attentionCache";
 import { Icon } from "./icons";
 import { useWorkspaceDialog } from "./useWorkspaceDialog";
+import "./github-attention.css";
 
 const labels: Record<GitHubAttentionKind, string> = {
   assigned: "Назначено тебе",
@@ -207,27 +208,42 @@ export function GitHubAttention({
   const targetSpace = spaces.find(
     (s) => s.id === target?.space.id && s.revision === target.space.revision,
   );
+  const connected = spaces.some((space) =>
+    space.projects.some((project) => project.access !== "none" && project.personalProjectId),
+  );
   return (
     <div ref={root} className="github-attention">
       <div className="activity-attention-heading">
-        <strong>GitHub</strong>
+        <strong>Непрочитанные{notices.length > 0 && ` · ${notices.length}`}</strong>
         <button
           className="icon-button"
           type="button"
           aria-label="Обновить события GitHub"
+          title="Обновить события GitHub"
           disabled={busy}
           onClick={() => setRefresh((v) => v + 1)}
         >
           <Icon name="refresh" />
         </button>
       </div>
+      {busy && <small role="status">Проверяю события GitHub…</small>}
+      {error && <p role="status">{error}</p>}
+      {!busy && !error && !notices.length && (
+        <div className="github-attention-empty" role="status">
+          <Icon name={connected ? "check" : "repository"} size={24} />
+          {connected ? "Нет непрочитанных событий GitHub" : "Нет доступных подключённых проектов"}
+        </div>
+      )}
       {notices.map((n) => (
         <section className="space-card" key={n.key}>
-          <strong>
-            {n.project.name} · {n.source.kind === "pr" ? "PR" : "Issue"} #{n.source.number}
-          </strong>
-          <small>{n.notices.map((v) => labels[v.kind]).join(" · ")}</small>
+          <div className="github-attention-source">
+            <span>{n.project.name}</span>
+            <strong>
+              {n.source.kind === "pr" ? "PR" : "Issue"} #{n.source.number}
+            </strong>
+          </div>
           <p>{n.source.title}</p>
+          <small>{n.notices.map((v) => labels[v.kind]).join(" · ")}</small>
           <div className="activity-notice-actions">
             <button
               className="secondary"
@@ -301,13 +317,11 @@ export function GitHubAttention({
                   .finally(() => setReading(""));
               }}
             >
-              Прочитано
+              {reading === n.key && <span className="spinner" />} Прочитано
             </button>
           </div>
         </section>
       ))}
-      {busy && <small role="status">Проверяем адресованные события GitHub…</small>}
-      {error && <p role="status">{error}</p>}
       {target && targetSpace && (
         <ActivitySourceWindow
           space={targetSpace}

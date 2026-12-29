@@ -1,8 +1,18 @@
 import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
 import test from "node:test";
-import { NativePipe } from "../ops/gpt-native/pipe.mjs";
+import { NativePipe, nativeAppPage } from "../ops/gpt-native/pipe.mjs";
 import { NativeRendererReader } from "../ops/gpt-native/renderer.mjs";
+
+test("only the exact original and restored native main pages qualify", () => {
+  const url = "app://-/index.html";
+  for (const suffix of ["", "?restoreLastRoute=1"])
+    assert.ok(nativeAppPage({ type: "page", url: url + suffix }));
+  for (const suffix of ["?restoreLastRoute=0", "?restoreLastRoute=1&extra=1", "#other", "/other"])
+    assert.equal(nativeAppPage({ type: "page", url: url + suffix }), false);
+  assert.equal(nativeAppPage({ type: "iframe", url }), false);
+  assert.equal(nativeAppPage({ type: "page", url: "https://example.com/index.html" }), false);
+});
 
 function fixture(t, respond) {
   const input = new PassThrough(),

@@ -11,3 +11,8 @@
 .server-archive-toggle .project-chevron {
   margin-left: 0;
 }
+
+.setup-machine-note {
+  display: block;
+  color: var(--muted);
+}

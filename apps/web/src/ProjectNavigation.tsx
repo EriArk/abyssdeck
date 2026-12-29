@@ -13,7 +13,7 @@ import type { WorkspaceMode } from "./ClientPicker";
 import { SpaceBell, SpaceCards } from "./CollaborationSpaces";
 import { EntityMenu } from "./EntityMenu";
 import { Icon } from "./icons";
-import { NavigationFooter } from "./NavigationFooter";
+import { NavigationFooter, type WorkDevice } from "./NavigationFooter";
 import { NavigationHeader } from "./NavigationHeader";
 import { PinnedList } from "./PinnedList";
 import type { Project, Thread } from "./types";
@@ -24,6 +24,7 @@ import "./server-archive.css";
 export function ProjectNavigation({
   spaces,
   projects,
+  workDevice,
   activity,
   threadGroups,
   projectId,
@@ -51,7 +52,7 @@ export function ProjectNavigation({
   threadId: string;
   busy: boolean;
   loading: boolean;
-  machine: string;
+  workDevice?: WorkDevice;
   onExpand: (id: string) => Promise<Thread[] | void>;
   onThread: (id: string, projectId: string) => void;
   onNewThread: (projectId: string) => void;
@@ -162,8 +163,10 @@ export function ProjectNavigation({
   const selectedSaved = Object.values(archivedGroups).some((list) =>
     list.some((t) => t.id === threadId),
   );
-  const doctorThreads = Object.values(groups)
-    .flat()
+  const visibleOnDevice = (p: Project) => !workDevice || !!p.ownerServer === workDevice.server;
+  const doctorThreads = projects
+    .filter(visibleOnDevice)
+    .flatMap((p) => groups[p.id] ?? [])
     .filter((t) => t.bridgeDoctor);
   for (const id of Object.keys(groups)) groups[id] = groups[id]!.filter((t) => !t.bridgeDoctor);
   const selectedSpace = spaces.catalog.spaces.find((s) => s.id === spaces.selectedId);
@@ -174,6 +177,7 @@ export function ProjectNavigation({
   const folders = projects
     .filter(
       (p) =>
+        visibleOnDevice(p) &&
         !p.unassigned &&
         !p.serverArchived &&
         !p.archived &&
@@ -186,9 +190,12 @@ export function ProjectNavigation({
         Number(!!b.pinned) - Number(!!a.pinned) ||
         compareActivity(summary(a), summary(b)),
     );
-  const standalone = projects.filter((p) => p.unassigned);
+  const standalone = projects.filter((p) => p.unassigned && visibleOnDevice(p));
   const matches = (text: string) =>
     text.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
+  const matchesThread = (t: Thread) => matches(t.title) || !!(t.section && matches(t.section.name));
+  const matchesFolder = (p: Project) =>
+    matches(p.name) || matches(p.machineName) || matches(p.workingDirectory ?? "");
   const load = async (id: string) => {
     setPending((old) => new Set(old).add(id));
     setErrors((old) => ({ ...old, [id]: "" }));
@@ -232,7 +239,9 @@ export function ProjectNavigation({
           data-thread-id={t.id}
         >
           <Icon name={t.pinned ? "pin" : "chat"} size={17} />
-          <span>{t.title}</span>
+          <span className="nav-item-name" title={t.title}>
+            {t.title}
+          </span>
           {!saved && (
             <ActivityBadge
               active={Number(active)}
@@ -260,6 +269,42 @@ export function ProjectNavigation({
   };
   const threadActive = (t: Thread) =>
     ["running", "starting", "waiting_approval"].includes(detail(t).status);
+  const bySection = (items: Thread[]) => {
+    const grouped = new Map<string, Thread[]>();
+    const ordinary: Thread[] = [];
+    for (const t of items) {
+      if (!t.section) {
+        ordinary.push(t);
+        continue;
+      }
+      // A section in another native profile can have the same name or
+      // built-in ID. Standalone chats must stay tied to their own project.
+      const key = t.projectId + "|" + t.section.id;
+      const rows = grouped.get(key) ?? [];
+      rows.push(t);
+      grouped.set(key, rows);
+    }
+    if (!grouped.size) return ordinary.map((t) => renderThread(t));
+    return (
+      <>
+        {[...grouped.entries()].map(([id, list]) => {
+          const section = list[0]?.section;
+          if (!section) return null;
+          return (
+            <section key={id} className="native-chat-group" aria-label={section.name}>
+              <div>
+                <Icon name={section.reserved ? "pin" : "layers"} size={14} />
+                <strong>{section.name}</strong>
+                <small>{list.length}</small>
+              </div>
+              {list.map((t) => renderThread(t))}
+            </section>
+          );
+        })}
+        {ordinary.map((t) => renderThread(t))}
+      </>
+    );
+  };
   const threadList = (p: Project, saved = false) => {
     const list = (saved ? archivedGroups : groups)[p.id];
     return (
@@ -275,8 +320,11 @@ export function ProjectNavigation({
           </button>
         )}
         <PinnedList
-          items={(list ?? []).filter((t) => matches(p.name) || matches(t.title))}
+          items={(list ?? []).filter(
+            (t) => matchesFolder(p) || (saved ? matches(t.title) : matchesThread(t)),
+          )}
           renderItem={(t) => renderThread(t, saved)}
+          renderOthers={saved ? undefined : bySection}
           active={(t) => !saved && threadActive(t)}
           recent={(t) => Date.parse(detail(t).activityAt || detail(t).updatedAt) || 0}
           storageKey={(saved ? "codex-archive-project-" : "codex-project-") + p.id}
@@ -356,11 +404,16 @@ export function ProjectNavigation({
             <span
               className={`folder-icon folder-${projects.findIndex((item) => item.id === p.id) % 5}`}
             >
-              <Icon name={p.pinned ? "pin" : "folder"} />
+              <Icon name={p.pinned ? "pin" : p.ownerServer && !saved ? "server" : "folder"} />
             </span>
             <span>
-              {p.name}
-              <small>{saved ? "Серверный архив" : p.machineName}</small>
+              <span className="nav-item-name">{p.name}</span>
+              <small>
+                {saved
+                  ? "Серверный архив"
+                  : p.machineName +
+                    (single && list[0]?.section ? " · " + list[0].section.name : "")}
+              </small>
             </span>
             {!saved && (
               <ActivityBadge
@@ -539,19 +592,17 @@ export function ProjectNavigation({
               </p>
             )}
             <PinnedList
-              items={folders.filter(
-                (p) => matches(p.name) || groups[p.id]?.some((t) => matches(t.title)),
-              )}
+              items={folders.filter((p) => matchesFolder(p) || groups[p.id]?.some(matchesThread))}
               active={(p) => summary(p).active > 0}
               recent={(p) => Date.parse(summary(p).activityAt || summary(p).updatedAt) || 0}
-              storageKey="codex-projects"
+              storageKey={workDevice?.server ? "codex-server-projects" : "codex-projects"}
               searching={!!query.trim()}
               renderItem={(p) => renderProject(p)}
             />
             {query &&
-              !folders.some(
-                (p) => matches(p.name) || groups[p.id]?.some((t) => matches(t.title)),
-              ) && <p className="nav-empty">Ничего не найдено</p>}
+              !folders.some((p) => matchesFolder(p) || groups[p.id]?.some(matchesThread)) && (
+                <p className="nav-empty">Ничего не найдено</p>
+              )}
             {!spaceMode && (
               <button
                 type="button"
@@ -571,7 +622,7 @@ export function ProjectNavigation({
             <section className="standalone-thread-list" aria-label="Диалоги без проекта">
               <PinnedList
                 items={[...doctorThreads, ...standalone.flatMap((p) => groups[p.id] ?? [])]
-                  .filter((t) => matches(t.title))
+                  .filter(matchesThread)
                   .sort(
                     (a, b) =>
                       Number(
@@ -584,9 +635,10 @@ export function ProjectNavigation({
                       compareThreadActivity(detail(a), detail(b)),
                   )}
                 renderItem={renderThread}
+                renderOthers={bySection}
                 active={threadActive}
                 recent={(t) => Date.parse(detail(t).activityAt || detail(t).updatedAt) || 0}
-                storageKey="codex-threads"
+                storageKey={workDevice?.server ? "codex-server-threads" : "codex-threads"}
                 searching={!!query.trim()}
               />
               {standalone.map((p) => (
@@ -650,6 +702,17 @@ export function ProjectNavigation({
         <NavigationFooter
           client={spaceMode ? "spaces" : "codex"}
           shared={spaces.enabled}
+          workDevice={
+            workDevice && {
+              ...workDevice,
+              toggle: () => {
+                ++openRequest.current;
+                setQuery("");
+                setArchiveOpen(false);
+                workDevice.toggle();
+              },
+            }
+          }
           captureScope={
             selected && !selected.unassigned
               ? { client: "codex", projectId: selected.id, name: selected.name }

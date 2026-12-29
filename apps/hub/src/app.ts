@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
+import { PassThrough } from "node:stream";
 import type {
   inspectMachineStaging,
   runGuiPreview,
@@ -10,15 +11,20 @@ import type {
 import { bindMachineAuthority, projectPathAllowed, type runFileLaunch } from "@codex-web/machines";
 import {
   caseColorIds,
+  catalogLookup,
   type DeviceConfig,
+  forkSourceSchema,
   type HubConfig,
   HubError,
   type HubEvent,
   lightDarkVariants,
   type MachineConfig,
+  managementRequest,
+  managementTab,
   resultCategorySchema,
   resultSearchQuerySchema,
   terminalVariants,
+  threadActionRequestSchema,
   turnSettingsSchema,
 } from "@codex-web/shared";
 import cookie from "@fastify/cookie";
@@ -460,9 +466,19 @@ export async function createApp(
     };
   });
   app.get("/api/projects", async (req) => {
-    const query = z.object({ refresh: z.enum(["1"]).optional() }).parse(req.query);
-    await sessions.catalog.refresh(query.refresh === "1");
+    const query = z
+      .object({
+        refresh: z.literal("1").optional(),
+        snapshot: z.literal("1").optional(),
+        machineId: idSchema.optional(),
+      })
+      .parse(req.query);
+    if (query.machineId) sessions.catalog.machine(query.machineId);
+    const snapshot =
+      !!query.snapshot && !query.refresh && config.machines.some((m) => m.ownerServer);
+    if (!snapshot) await sessions.catalog.refresh(query.refresh === "1", query.machineId);
     return {
+      ...(snapshot ? { snapshot: true } : {}),
       projects: sessions.catalog.publicProjects(),
       warnings: [...sessions.catalog.errors.values()],
       machineWarnings: [...sessions.catalog.errors].map(([machineId, message]) => ({
@@ -471,11 +487,22 @@ export async function createApp(
       })),
     };
   });
-  app.get("/api/machines", async () => {
-    await sessions.catalog.refresh();
+  app.get("/api/machines", async (req) => {
+    const query = z.object({ snapshot: z.literal("1").optional() }).parse(req.query);
+    if (!query.snapshot || !config.machines.some((m) => m.ownerServer))
+      await sessions.catalog.refresh();
     return { machines: sessions.catalog.machines() };
   });
   registerUsageResets(app, sessions);
+  app.get("/api/machines/:id/codex-statistics/:kind", async (req, reply) => {
+    const { id, kind } = z
+      .object({ id: idSchema, kind: z.enum(["process", "usage"]) })
+      .strict()
+      .parse(req.params);
+    z.object({}).strict().parse(req.query);
+    reply.header("Cache-Control", "private, no-store");
+    return sessions.statistics(id, kind);
+  });
   app.get("/api/machines/:id/directories", async (req) => {
     const query = z.object({ path: z.string().min(1).max(2048) }).parse(req.query);
     return sessions.catalog.directories(paramId(req), query.path);
@@ -503,9 +530,13 @@ export async function createApp(
   });
   app.get("/api/projects/:id/threads", async (req) => {
     const project = sessions.project(paramId(req));
+    const q = z.object({ snapshot: z.literal("1").optional() }).parse(req.query);
     let warning: string | undefined;
     try {
-      await sessions.catalog.syncThreads(project.machineId);
+      // The server is a separate target. Reading recent navigation must not
+      // wait on SSH to the last PC before a user can choose it.
+      if (!q.snapshot || !config.machines.some((m) => m.ownerServer))
+        await sessions.catalog.syncThreads(project.machineId);
     } catch {
       warning = "Компьютер недоступен. Показаны сохранённые диалоги.";
     }
@@ -521,6 +552,7 @@ export async function createApp(
         )
         .map((t) => ({
           ...t,
+          section: sessions.catalog.section(t, project.machineId),
           pinned: sessions.catalog.library.get("thread", t.codexThreadId)?.pinned === true,
         })),
       warning,
@@ -690,18 +722,62 @@ export async function createApp(
         : {}),
     };
   });
+  app.get("/api/threads/:id/usage", async (req, reply) => {
+    const { projectId } = z.object({ projectId: idSchema }).strict().parse(req.query);
+    reply.header("Cache-Control", "private, no-store");
+    return sessions.threadUsage(projectId, paramId(req));
+  });
   app.get("/api/threads/:id/context", async (req) => {
     const id = paramId(req);
     sessions.thread(id);
     return { usage: sessions.nativeWork.snapshot(id).usage };
   });
+  app.route({
+    method: ["GET", "POST"],
+    url: "/api/projects/:id/native-inventory/stream",
+    handler: async (req, reply) => {
+      const { threadId } = z.object({ threadId: idSchema.optional() }).strict().parse(req.query);
+      const id = paramId(req);
+      sessions.project(id);
+      if (threadId && sessions.thread(threadId).projectId !== id)
+        throw new HubError(404, "THREAD_NOT_FOUND", "Диалог не найден в этом проекте.");
+      const stream = new PassThrough();
+      const send = (item: unknown) => {
+        if (!stream.destroyed && !reply.raw.destroyed) stream.write(JSON.stringify(item) + "\n");
+      };
+      void sessions
+        .inventory(id, req.method === "POST", threadId, (group) => send({ group }))
+        .then(({ unsupportedTools }) => send({ done: true, unsupportedTools }))
+        .catch((error) =>
+          send({
+            error: error instanceof HubError ? error.message : "Список инструментов недоступен.",
+          }),
+        )
+        .finally(() => stream.end());
+      return reply
+        .type("application/x-ndjson")
+        .header("X-Content-Type-Options", "nosniff")
+        .header("Cache-Control", "no-store, no-transform")
+        .header("X-Accel-Buffering", "no")
+        .send(stream);
+    },
+  });
+  // Use a body for the optional search term so it never enters the access URL.
+  app.post("/api/projects/:id/native-inventory/preview", async (req, reply) => {
+    const { threadId } = z.object({ threadId: idSchema.optional() }).strict().parse(req.query);
+    const lookup = catalogLookup.parse(req.body);
+    reply.header("Cache-Control", "private, no-store");
+    return sessions.catalogPreview(paramId(req), threadId, lookup);
+  });
   app.get("/api/projects/:id/native-inventory", async (req) => {
     const query = z.object({ threadId: idSchema.optional() }).strict().parse(req.query);
-    return sessions.inventory(paramId(req), false, query.threadId);
+    const inventory = await sessions.inventory(paramId(req), false, query.threadId);
+    return { ...inventory, groups: inventory.groups.slice(0, 3) };
   });
   app.post("/api/projects/:id/native-inventory/refresh", async (req) => {
     const query = z.object({ threadId: idSchema.optional() }).strict().parse(req.query);
-    return sessions.inventory(paramId(req), true, query.threadId);
+    const inventory = await sessions.inventory(paramId(req), true, query.threadId);
+    return { ...inventory, groups: inventory.groups.slice(0, 3) };
   });
   app.get("/api/threads/:id/activity", async (req) => {
     const id = paramId(req);
@@ -709,13 +785,72 @@ export async function createApp(
     return store.activity(id, page(req).before);
   });
   app.post("/api/threads/:id/resume", async (req) => sessions.resume(paramId(req)));
+  app.get("/api/threads/:id/actions", async (req) => {
+    const { projectId } = z.object({ projectId: idSchema }).strict().parse(req.query);
+    return sessions.actions(paramId(req), projectId);
+  });
+  app.get("/api/threads/:id/manage", async (req) => {
+    const { projectId, tab, topic } = z
+      .object({
+        projectId: idSchema,
+        tab: managementTab,
+        topic: z
+          .string()
+          .regex(/^[0-9a-f]{64}$/)
+          .optional(),
+      })
+      .strict()
+      .refine((q) => q.tab === "related" || !q.topic)
+      .parse(req.query);
+    return sessions.management(paramId(req), projectId, tab, topic);
+  });
+  app.post("/api/threads/:id/manage", async (req) => {
+    const id = paramId(req);
+    const body = managementRequest.parse(req.body);
+    return store.once("thread-management:" + id, key(req), body, () => sessions.manage(id, body));
+  });
+  for (const [route, scope] of [
+    ["manage", "thread-management"],
+    ["actions", "thread-action"],
+    ["fork", "fork"],
+  ] as const)
+    app.get("/api/threads/:id/" + route + "/receipt", async (req) => {
+      const id = paramId(req);
+      const { projectId, operation } = z
+        .object({ projectId: idSchema, operation: z.string().uuid() })
+        .strict()
+        .parse(req.query);
+      if (sessions.thread(id).projectId !== projectId)
+        throw new HubError(404, "THREAD_NOT_FOUND", "Чат не найден в этом проекте.");
+      const row = store.db
+        .prepare("SELECT state,response FROM commands WHERE scope=? AND key=?")
+        .get(scope + ":" + id, operation);
+      // An absent receipt never means that a disconnected request is safe to replay.
+      if (!row) return { state: "missing" };
+      return row.state === "complete"
+        ? { state: "complete", result: JSON.parse(String(row.response)) }
+        : { state: row.state };
+    });
+  app.post("/api/threads/:id/actions", async (req) => {
+    const id = paramId(req);
+    const body = threadActionRequestSchema.parse(req.body);
+    return store.once("thread-action:" + id, key(req), body, () => sessions.actOnThread(id, body));
+  });
   app.post("/api/threads/:id/fork", async (req) => {
     const id = paramId(req);
     const body = z
-      .object({ attachments: z.array(z.string().uuid()).max(8).default([]) })
+      .object({
+        attachments: z.array(z.string().uuid()).max(8).default([]),
+        from: forkSourceSchema.optional(),
+      })
       .strict()
+      .refine((v) => !v.from || !v.attachments.length)
       .parse(req.body ?? {});
-    return store.once(`fork:${id}`, key(req), body, () => sessions.fork(id, body.attachments));
+    if (body.from && sessions.thread(id).projectId !== body.from.projectId)
+      throw new HubError(404, "THREAD_NOT_FOUND", "Чат не найден в этом проекте.");
+    return store.once(`fork:${id}`, key(req), body, () =>
+      sessions.fork(id, body.attachments, body.from),
+    );
   });
   app.post("/api/threads/:id/turns", async (req) => {
     const id = paramId(req),
@@ -870,7 +1005,7 @@ export async function createApp(
   registerFilePreviews(app, auth);
   installResultCaptureLimit(app);
   registerTechnicalPreviews(app, auth);
-  registerProjectInspector(app, sessions);
+  registerProjectInspector(app, sessions, auth);
   registerProjectSetup(app, sessions, options.projectSetupProbe, (id, agentProfile) =>
     projectGpts.rules(id, { ...projectGpts.get(id).rules, agentProfile }),
   );

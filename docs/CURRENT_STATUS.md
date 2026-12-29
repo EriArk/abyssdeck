@@ -1,4 +1,62 @@
-# Текущий статус — 12 декабря 2026
+# Текущий статус — 29 декабря 2026
+
+## Подготовка выпуска от 29 декабря
+
+Работа возобновлена после паузы. В исходном коде готов [выбор компьютера и сервера](OWNER_SERVER.md) рядом с настройками. Для каждого устройства запоминаются проект и чат. При выключенном компьютере можно открыть сервер, создать проект, начать диалог или работать с файлами. Используется существующий вход владельца в ChatGPT. При смене устройства данные остаются на исходной машине.
+
+- В Chromium и WebKit изолированный Hub проверил переключение при зависшем ответе ПК, работу без добавленного ПК, раздельные черновики, файлы, открытие настроек и устройств, выбор рабочего стола, а также переход через поиск команд с клавиатуры. Проверка с отключением ПК в рабочей установке не проводилась.
+- WebKit проверил поворот и безопасные отступы при размерах iPhone 16 Pro Max и больших iPad, включая узкие окна. Появление клавиатуры моделировалось изменением видимой области. Физические устройства не проверялись.
+- Проверены раскладки панелей, очередь, навигация по папкам и результатам, каталог, управление ходом и статистика. [Обзор возможностей](CODEX_CAPABILITIES_2026-12-26.md) и [матрица методов](CODEX_RPC_COVERAGE.md) различают доступные действия и внутренние операции Codex.
+- Это результаты проверок исходного кода. Допуск к установке требует штатной проверки активных задач и контрольной копии. Работающие службы Linux и профиль GPT сохраняются.
+
+## Пауза 27 декабря, 00:43 по Израилю
+
+- На Mac mini ранее проверены экран 2560 × 1440 и инструменты Linux. На сервере обновлён клиент GPT до 26.1218.51550, проверены вход, каталог и чтение истории. Службы Codex и рабочего стола владельца подготовлены с существующим входом. Новая версия Hub и веб-интерфейса ещё не опубликована.
+- В рабочей копии сохранены изменения интерфейса, работы на сервере, возможностей Codex, удалённого экрана и тестов. После правки обновления лимитов прошли проверки сбросов, геометрии, дока, рабочих окон, тем планшета и панели GPT на сборке ui-ten. Полный прогон прерван по просьбе владельца. Завершение процесса не означает отказ всех оставшихся тестов.
+- Последняя правка отключает переходы при уменьшении движения и синхронизирует измерение окон с видимой областью. В отдельной проверке CSS в Chromium при переходе с 844 × 390 на 768 × 1024 высота окна восстановилась с 360 до 860 пикселей, между панелью Remote и кнопками осталось 8 пикселей. Полная сборка после этой правки, WebKit и физический iPhone не проверены.
+- При следующем явном запуске начать с проверки сохранённых правок справки, обзора проекта и просмотра файлов, затем проверить notebook-surface, remote-tools, remote-scope, settings-sections и usage-resets на свежей сборке. Отдельно завершить сверку возможностей Codex, проверки серверного режима, совместимости и прерванные тесты. До публикации проверить резервную копию и штатный допуск обновления по отсутствию активной работы. Не возобновлять чаты и не повторять отправки.
+
+## Linux desktop and Codex capabilities (2026-12-26)
+
+The Mac mini now keeps one 2560 × 1440 Wayland output without an RDP
+viewer. Its private GNOME Remote Desktop service mirrors the primary
+output. The gateway returned frames and the same output survived disconnect.
+The user's app-server reported 0.180.0-alpha.5.1. A configuration reload
+connected four browser and five computer-use tools without a Codex restart.
+The stock browser host was unavailable. The installed Linux adapters use
+a separate WebKitGTK profile and the unlocked Pantheon desktop.
+
+A disposable page retained local storage across a browser process restart.
+Through the live tools a desktop click and mixed US/RU text reached the page,
+and a browser click verified the result. The installed stdio test also switched
+between two GTK windows, pressed Enter and checked rejection of stale input
+and browser password filling. No third-party sign-in or OS reboot was tested.
+
+See [Linux operation and limits](LINUX_DESKTOP.md) and the
+[capability inventory](CODEX_CAPABILITIES_2026-12-26.md). The revised Hub
+routing hint names both Linux and Windows in source. Its text was checked
+directly and awaits a normal Hub release. No engine restart for this change.
+
+## Remote on phones (2026-12-26)
+
+The web client requests a landscape desktop of at least 2560 × 1440
+when connecting. Rotation fits the same session to the available area.
+An earlier session needs one reconnect after loading the new client.
+The first 1280 × 720 fix left only 690 pixels below the system panel.
+The Mac mini restored a 1270-pixel-tall browser window, so a correctly
+scaled frame still lost the lower part of that window.
+
+The installed web release `3856d0f414e8` (source tree `f57c73a21a96`)
+matched the tested bundle. Hub, engine, GPT and guacd kept running.
+Chromium and WebKit exercised both initial orientations, rotation without
+reconnecting, a click near the window bottom and composer preservation using
+a simulated display sized from the actual connection parameters. The installed
+gateway separately received 2560 × 1440 image data from the Mac mini without
+a physical monitor. The desktop reported a 1410-pixel work area with the
+same window height. The new layout has not been checked on a physical iPhone.
+
+The separate shared settings test failed its GPT draft assertion before
+opening Remote on both the original build and the first rotation fix.
 
 ## Astra and Linux continuity (2026-12-12)
 

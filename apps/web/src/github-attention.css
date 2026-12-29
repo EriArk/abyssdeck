@@ -1,0 +1,63 @@
+.github-attention {
+  overflow-wrap: anywhere;
+}
+.github-attention .activity-attention-heading {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.github-attention .activity-attention-heading button {
+  width: 44px;
+  height: 44px;
+  flex: none;
+}
+.github-attention > .space-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  padding: 12px;
+  border-radius: var(--control-curve, 9px);
+}
+.github-attention-source {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.github-attention-source strong {
+  color: var(--accent);
+  white-space: nowrap;
+}
+.github-attention > .space-card > p {
+  font-size: 15px;
+  line-height: 1.42;
+  font-weight: 600;
+  color: var(--ink);
+  margin: 0;
+}
+.github-attention > .space-card > small {
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.45;
+  white-space: normal;
+}
+.github-attention .activity-notice-actions {
+  margin-top: 5px;
+}
+:root .workspace-window .github-attention .activity-notice-actions button {
+  padding-inline: 4px;
+  font-size: 13px;
+}
+.github-attention-empty {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 10px;
+  padding: 24px 8px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.github-attention-empty svg {
+  color: var(--accent);
+}

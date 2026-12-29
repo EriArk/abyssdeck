@@ -85,7 +85,9 @@ for (const type of [chromium, webkit]) {
     await page.getByRole("button", { name: "Открыть проекты", exact: true }).click();
     await page.getByRole("button", { name: /^Поиск и команды/ }).click();
     const palette = page.getByRole("dialog", { name: "Поиск и команды" });
-    await palette.getByRole("checkbox", { name: /Все доступные места/ }).check();
+    const everywhere = palette.getByRole("button", { name: "Везде", exact: true });
+    await everywhere.click();
+    await expect(everywhere).toHaveAttribute("aria-pressed", "true");
     await palette.getByRole("combobox").fill("запрос");
     await palette.getByRole("option", { name: /поиск по содержимому/ }).click();
     const modal = page.getByRole("dialog", { name: "Поиск по содержимому" });

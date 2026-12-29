@@ -121,7 +121,7 @@
 /* A little more room for the conversation; the checkbox restores the prior geometry. */
 @media (min-width: 1100px) {
   :root:not([data-layout="legacy"]) {
-    --default-right-width: 34%;
+    --default-right-width: 32%;
   }
   /* The selected Results tab already supplies this heading in the wide Codex pane. */
   :root:not([data-layout="legacy"])
@@ -132,7 +132,7 @@
   }
   :root:not([data-layout="legacy"])
     .workspace:not(.nav-collapsed):not([data-remote-immersive="true"]) {
-    grid-template-columns: clamp(260px, var(--navigation-width, clamp(300px, 22vw, 356px)), 420px) minmax(
+    grid-template-columns: clamp(260px, var(--navigation-width, clamp(280px, 21vw, 336px)), 420px) minmax(
         0,
         1fr
       );

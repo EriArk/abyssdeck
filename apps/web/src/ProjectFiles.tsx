@@ -4,7 +4,7 @@ import {
   type ProjectDirectory,
   type ProjectGit,
 } from "@codex-web/shared";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { api, messageOf } from "./api";
 import { CopyButton } from "./CopyButton";
 import { DownloadLink } from "./DownloadLink";
@@ -17,14 +17,18 @@ import { GitHubFilesButton } from "./GitHubFiles";
 import { GuiPreviewButton } from "./GuiPreviewHost";
 import { Icon } from "./icons";
 import { DeliveryButton } from "./ProjectDeliveryHost";
+import { ProjectFileListFooter } from "./ProjectFileListFooter";
 import { ProjectFilePreview } from "./ProjectFilePreview";
 import { ProjectFileUpload } from "./ProjectFileUpload";
 import { ProjectRepositoryView } from "./ProjectRepositoryView";
+import { useDirectoryWatch } from "./useDirectoryWatch";
+import { maxFolderSearch, useProjectFileNavigation } from "./useProjectFileNavigation";
 import { useWorkspaceDialog } from "./useWorkspaceDialog";
 import { useWindowDismiss } from "./windowMotion";
 import "./project-files.css";
 import "./workspace-window.css";
 import "./project-tools.css";
+import "./project-files-surface.css";
 
 const FileEditor = lazy(() => import("./FileEditor"));
 
@@ -122,7 +126,26 @@ export function ProjectFiles({
   const readScope = useRef(""),
     detailScope = useRef("");
   const base = `/projects/${encodeURIComponent(projectId)}`;
+  const applySearch = useCallback((value: string) => {
+    setSearch(value);
+    setFilter(value);
+    setOffset(0);
+    setReveal("");
+    setSelected("");
+  }, []);
+  const navigation = useProjectFileNavigation({
+    dialog,
+    path,
+    selected,
+    busy,
+    enabled: mode === "files" && visible,
+    search,
+    filter,
+    onSearch: applySearch,
+    onClose: () => setSelected(""),
+  });
   const open = (next: string) => {
+    navigation.beforeNavigate(next);
     if (next !== path || offset || filter || reveal) setBusy(true);
     setPath(next);
     setOffset(0);
@@ -141,19 +164,33 @@ export function ProjectFiles({
     setReveal(focus.path.split("/").at(-1) ?? "");
     setSelected(focus.path.endsWith("/") ? "" : focus.path);
   }, [focus, projectId, mode]);
+  const query = new URLSearchParams({
+    path,
+    offset: String(offset),
+    search: filter,
+    sort,
+    ...(reveal ? { reveal } : {}),
+  }).toString();
+  const listing = `${base}/files?${query}`;
+  useDirectoryWatch({
+    dialog,
+    base,
+    listing,
+    directory,
+    apply: setDirectory,
+    enabled:
+      visible &&
+      mode === "files" &&
+      !busy &&
+      directory?.path === path &&
+      readScope.current === listing,
+  });
   // biome-ignore lint/correctness/useExhaustiveDependencies: Explicit refresh repeats this scoped read.
   useEffect(() => {
     if (!visible || !projectId) return;
     const controller = new AbortController();
     setBusy(true);
     setError("");
-    const query = new URLSearchParams({
-      path,
-      offset: String(offset),
-      search: filter,
-      sort,
-      ...(reveal ? { reveal } : {}),
-    });
     const scope = `${base}/${mode}?${query}`;
     if (scope !== readScope.current) {
       if (mode === "files") setDirectory(null);
@@ -176,14 +213,18 @@ export function ProjectFiles({
         if (!controller.signal.aborted) setBusy(false);
       });
     return () => controller.abort();
-  }, [base, path, mode, offset, filter, sort, reveal, visible, revision, projectId]);
+  }, [base, query, mode, visible, revision, projectId]);
+  const lastReveal = useRef(0);
   useEffect(() => {
-    if (!visible || !reveal || !directory) return;
+    if (!visible || !reveal || !directory || lastReveal.current === focus.version) return;
     const row = Array.from(
       scroller.current?.querySelectorAll<HTMLElement>("[data-file-path]") ?? [],
     ).find((el) => el.dataset.filePath === focus.path);
-    row?.scrollIntoView({ block: "nearest" });
-  }, [directory, visible, reveal, focus.path]);
+    if (row) {
+      row.scrollIntoView({ block: "nearest" });
+      lastReveal.current = focus.version;
+    }
+  }, [directory, visible, reveal, focus.path, focus.version]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: Explicit refresh repeats this scoped read.
   useEffect(() => {
     const scope = `${base}/${mode}/${selected}?staged=${staged}`;
@@ -414,12 +455,15 @@ export function ProjectFiles({
     <dialog
       ref={dialog}
       tabIndex={-1}
-      className="project-files notebook-dialog workspace-window project-tool-window"
+      className={`project-files notebook-dialog workspace-window project-tool-window${mode === "files" ? " project-file-manager" : ""}`}
       data-tool={mode}
+      data-sort={sort}
       data-window-source={projectId}
       data-selecting={selecting && mode === "files"}
       aria-label={mode === "files" ? "Файлы проекта" : "Git проекта"}
+      {...navigation.events}
       onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         dismiss(onBack);
       }}
@@ -428,7 +472,7 @@ export function ProjectFiles({
         <Icon name={mode === "files" ? "folder" : "branch"} />
         <div>
           <strong>{mode === "files" ? "Файлы" : "Git"}</strong>
-          <small>{projectName}</small>
+          <small title={projectName}>{projectName}</small>
         </div>
         {mode === "files" && (
           <>
@@ -465,6 +509,7 @@ export function ProjectFiles({
           className="icon-button"
           disabled={busy}
           aria-label={mode === "files" ? "Обновить файлы" : "Обновить Git"}
+          title={mode === "files" ? "Обновить файлы" : "Обновить Git"}
           onClick={() => setRevision((value) => value + 1)}
         >
           <Icon name="refresh" />
@@ -473,6 +518,7 @@ export function ProjectFiles({
           type="button"
           className="icon-button"
           aria-label={mode === "files" ? "Закрыть файлы" : "Закрыть Git"}
+          title={mode === "files" ? "Закрыть файлы" : "Закрыть Git"}
           onClick={() => dismiss(onBack)}
         >
           <Icon name="close" />
@@ -522,6 +568,15 @@ export function ProjectFiles({
           rootLabel={projectName}
           busy={busy}
           entries={directory?.entries ?? []}
+          emptyLabel={
+            !directory
+              ? ""
+              : filter
+                ? "Совпадений в этой папке нет"
+                : (directory.offset ?? offset) > 0
+                  ? "На этой странице нет файлов"
+                  : "Папка пуста"
+          }
           selected={selected}
           onNavigate={open}
           onSelect={(entry) => select(entry.path)}
@@ -529,12 +584,12 @@ export function ProjectFiles({
           scrollerRef={scroller}
           search={{
             value: search,
-            onChange: setSearch,
+            onChange: (value) => {
+              if (!value && filter) applySearch("");
+              else setSearch(value);
+            },
             onSubmit: () => {
-              setFilter(search);
-              setOffset(0);
-              setReveal("");
-              setSelected("");
+              if (search.length <= maxFolderSearch) applySearch(search);
             },
           }}
           sort={{
@@ -560,8 +615,11 @@ export function ProjectFiles({
                     {capability && (
                       <button
                         type="button"
-                        className="icon-button"
+                        className="icon-button project-file-more"
                         aria-label={`Действия: ${entry.name}`}
+                        title={`Действия: ${entry.name}`}
+                        aria-haspopup="dialog"
+                        aria-keyshortcuts="Shift+F10"
                         onClick={() => setFileAction(entry.path)}
                       >
                         <Icon name="more" />
@@ -590,8 +648,9 @@ export function ProjectFiles({
                 )}
                 {mode === "files" && visible && capability && (
                   <FileManagerActions
-                    key={projectId}
+                    key={`entry:${projectId}:${checkout}`}
                     projectId={projectId}
+                    projectName={projectName}
                     capability={capability}
                     checkout={checkout}
                     folder={path}
@@ -602,7 +661,7 @@ export function ProjectFiles({
                       if (!scopeActive.current) return;
                       setRevision((n) => n + 1);
                       setSelected(file ?? "");
-                      if (file) setReveal(file.split("/").at(-1)!);
+                      if (file) setReveal(file.split("/").at(-1) ?? "");
                       if (file && edit) setEditorPath(file);
                     }}
                   />
@@ -610,7 +669,7 @@ export function ProjectFiles({
 
                 {visible && capability && (
                   <FileBatchActions
-                    key={`${projectId}:${checkout}`}
+                    key={`batch:${projectId}:${checkout}`}
                     projectId={projectId}
                     projectName={projectName}
                     capability={capability}
@@ -664,53 +723,27 @@ export function ProjectFiles({
                   path={selected}
                   toolbarTarget={previewToolbar}
                   size={directory?.entries.find((e) => e.path === selected)?.size}
+                  modifiedAt={directory?.entries.find((e) => e.path === selected)?.modifiedAt}
                   visible={visible}
                 />
               </>
             ) : undefined
           }
-          onClosePreview={() => setSelected("")}
+          onClosePreview={navigation.closePreview}
           footer={
-            directory && (
-              <>
-                <div className="inspector-actions">
-                  {(directory.offset ?? offset) > 0 && (
-                    <button
-                      type="button"
-                      className="secondary"
-                      disabled={busy}
-                      onClick={() => {
-                        setOffset(Math.max(0, (directory.offset ?? offset) - 100));
-                        setReveal("");
-                        setSelected("");
-                      }}
-                    >
-                      Назад
-                    </button>
-                  )}
-                  {directory.nextOffset !== null && (
-                    <button
-                      type="button"
-                      className="secondary"
-                      disabled={busy}
-                      onClick={() => {
-                        setOffset(directory.nextOffset ?? 0);
-                        setReveal("");
-                        setSelected("");
-                      }}
-                    >
-                      Ещё файлы
-                    </button>
-                  )}
-                </div>
-                <small>
-                  {directory.total} записей
-                  {directory.truncated
-                    ? " · Показаны первые 5000. Открой нужную папку по пути."
-                    : ""}
-                </small>
-              </>
-            )
+            <ProjectFileListFooter
+              directory={directory}
+              offset={offset}
+              search={search}
+              filter={filter}
+              busy={busy}
+              onClear={navigation.clearSearch}
+              onPage={(next) => {
+                setOffset(next);
+                setReveal("");
+                setSelected("");
+              }}
+            />
           }
         />
       ) : (

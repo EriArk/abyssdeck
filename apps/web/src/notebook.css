@@ -46,13 +46,11 @@
   border-right: 1px solid var(--line);
   min-width: 0;
 }
-.notebook-controls,
 .notebook-editor-tools {
   display: flex;
   gap: 6px;
   align-items: center;
 }
-.notebook-controls select,
 .notebook-editor-tools select {
   min-width: 0;
   flex: 1;
@@ -60,12 +58,6 @@
 .notebook-list > input {
   width: 100%;
   margin: 8px 0;
-}
-.notebook-context {
-  width: 100%;
-  overflow-wrap: anywhere;
-  text-align: left;
-  margin: 6px 0;
 }
 .notebook-row button {
   display: block;
@@ -81,8 +73,7 @@
 .notebook-row[data-selected="true"] {
   background: var(--soft);
 }
-.notebook-row small,
-.notebook-pin small {
+.notebook-row small {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -91,21 +82,6 @@
   font-size: 0.9em;
   font-weight: 400;
   margin-top: 4px;
-}
-.notebook-pin {
-  display: flex;
-  align-items: center;
-}
-.notebook-pin > button:first-child {
-  min-width: 0;
-  flex: 1;
-  min-height: 44px;
-  text-align: left;
-  padding: 8px;
-  background: transparent;
-  border: 0;
-  color: inherit;
-  overflow-wrap: anywhere;
 }
 .notebook-list h3 {
   font-size: 0.9em;
@@ -126,43 +102,6 @@
   font-size: 1.15em;
   font-weight: 600;
   flex-shrink: 0;
-}
-.notebook-mode {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-.notebook-mode button {
-  min-height: 44px;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  padding: 0 12px;
-}
-.notebook-mode button[aria-pressed="true"] {
-  color: var(--ink);
-  border-bottom: 2px solid var(--accent);
-}
-.notebook-mode span {
-  margin-left: auto;
-  font-size: 0.85em;
-}
-.notebook-body {
-  width: 100%;
-  min-height: 180px;
-  flex: 1;
-  resize: none;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--ink);
-  line-height: 1.5;
-  outline: none;
-  padding: 4px;
-}
-.notebook-body:focus-visible {
-  outline: 1px solid var(--line);
 }
 .notebook-markdown {
   min-height: 180px;
@@ -185,27 +124,6 @@
 .notebook-back {
   display: none;
 }
-.notebook-links {
-  flex-shrink: 0;
-}
-.notebook-links > div {
-  display: flex;
-  gap: 4px;
-  align-items: center;
-}
-.notebook-links > div > button:first-child {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  text-align: left;
-  min-height: 44px;
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  background: transparent;
-  border: 0;
-  color: var(--muted);
-}
 .notebook-empty {
   margin: auto;
   text-align: center;
@@ -219,14 +137,6 @@
   margin: 8px 12px;
   max-height: 24vh;
   overflow: auto;
-}
-.notebook-conflict {
-  flex-shrink: 0;
-}
-.notebook-conflict pre {
-  max-height: 180px;
-  overflow: auto;
-  white-space: pre-wrap;
 }
 .notebook-dialog .danger {
   color: var(--danger, #d65a60);
@@ -264,10 +174,6 @@
   }
   .notebook-back {
     display: inline-flex;
-  }
-  .notebook-body {
-    font-size: 16px;
-    min-height: 120px;
   }
   .notebook-title {
     font-size: 17px;
@@ -309,13 +215,6 @@
   flex-shrink: 0;
 }
 
-.notebook-times {
-  align-self: center;
-  color: var(--muted);
-  font-size: 0.75em;
-  max-width: 120px;
-}
-
 .notebook-modules {
   display: flex;
   flex-shrink: 0;
@@ -334,46 +233,6 @@
   color: var(--ink);
   border-bottom: 2px solid var(--accent);
 }
-.task-filter {
-  width: 100%;
-  margin: 4px 0;
-}
-.task-fields {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  flex-shrink: 0;
-}
-.task-fields label {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  flex: 1;
-  min-width: 110px;
-  font-size: 0.85em;
-  color: var(--muted);
-}
-.task-fields :is(select, input) {
-  width: 100%;
-  min-width: 0;
-}
-.notebook-row[data-task="true"] {
-  display: flex;
-  align-items: center;
-}
-.notebook-row .task-complete {
-  width: 44px;
-  height: 44px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 8px;
-  flex-shrink: 0;
-}
-.notebook-row[data-task="true"] > button:not(.task-complete) {
-  flex: 1;
-  min-width: 0;
-}
 .task-circle {
   width: 18px;
   height: 18px;
@@ -381,36 +240,9 @@
   border: 1px solid var(--muted);
   border-radius: 50%;
 }
-.task-meta {
-  display: block;
-  color: var(--muted);
-  font-size: 0.85em;
-  margin-top: 4px;
-}
 @media (max-width: 700px) {
-  .task-fields label {
-    min-width: 95px;
-  }
-  .task-fields input {
-    font-size: 16px;
-  }
-  .task-fields {
-    gap: 6px;
-  }
   .notebook-modules {
     padding: 0 10px;
-  }
-}
-
-@media (max-width: 700px) {
-  .task-fields label:last-child {
-    flex-basis: 100%;
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-  }
-  .task-fields label:last-child input {
-    max-width: 180px;
   }
 }
 
@@ -483,29 +315,6 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.note-source-card {
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--soft);
-  padding: 8px 12px;
-  flex-shrink: 0;
-}
-.note-source-card summary {
-  min-height: 36px;
-  cursor: pointer;
-  color: var(--muted);
-}
-.note-source-card time {
-  float: right;
-  font-size: 0.85em;
-}
-.note-source-card pre {
-  max-height: 220px;
-  overflow: auto;
-  white-space: pre-wrap;
-  font: inherit;
-}
-
 /* One compact workspace, shared by every theme and both clients. */
 .notebook-heading {
   min-height: 60px;
@@ -567,33 +376,22 @@
 .notebook-row:focus-within {
   border-color: var(--accent);
 }
-.notebook-context {
-  font-size: 0.85em;
-  padding: 8px;
-  background: transparent;
-  border-style: dashed;
-}
 .notebook-editor {
   padding: 20px 24px;
   gap: 14px;
 }
+:root[data-theme] dialog.notebook-dialog.workspace-window input.notebook-title {
+  border: 0;
+  background: transparent;
+  padding: 4px;
+}
 .notebook-title {
-  border: 0 !important;
-  background: transparent !important;
-  padding: 4px !important;
   font-size: 1.4em;
 }
 .notebook-editor-tools select {
   border-color: transparent;
   background: transparent;
   font-size: 0.85em;
-}
-.notebook-mode {
-  border-bottom: 1px solid var(--line);
-  gap: 0;
-}
-.notebook-mode span {
-  font-size: 0.75em;
 }
 .notebook-save {
   border-top: 1px solid var(--line);
@@ -606,15 +404,6 @@
 .notebook-empty > svg {
   color: var(--accent);
   opacity: 0.7;
-}
-.task-fields {
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-}
-.task-fields label {
-  gap: 6px;
 }
 @media (max-width: 700px) {
   .notebook-heading {

@@ -1,0 +1,137 @@
+.codex-statistics {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+  padding: 14px 0 5px;
+  line-height: 1.4;
+  color: var(--ink);
+  border-block-start: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
+}
+.codex-statistics small {
+  color: var(--muted);
+  font-size: 13px;
+}
+.codex-statistics :is(.statistics-heading, .token-controls, .token-dates) {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.codex-statistics .statistics-heading {
+  flex-wrap: wrap;
+}
+.codex-statistics button {
+  min-height: 42px;
+  white-space: normal;
+}
+.codex-statistics dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr));
+  gap: 7px;
+  margin: 0;
+}
+.codex-statistics dl > div {
+  border-radius: var(--control-curve, 10px);
+  padding: 9px 12px;
+  background: var(--row-hover);
+  overflow-wrap: anywhere;
+}
+.codex-statistics dt {
+  font-size: 13px;
+  color: var(--muted);
+}
+.codex-statistics dd {
+  font-weight: 650;
+  margin: 5px 0 0;
+}
+.token-graph {
+  min-width: 0;
+  padding-block: 7px;
+}
+.token-controls .icon-button {
+  flex: none;
+  width: 42px;
+}
+.token-controls > div {
+  display: grid;
+  gap: 2px;
+  text-align: center;
+  min-width: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.token-controls strong {
+  font-size: 20px;
+  color: var(--ink);
+}
+.token-bars {
+  position: relative;
+  display: flex;
+  gap: 4px;
+  padding: 8px 3px 0;
+  height: 104px;
+  margin-block: 12px 4px;
+  align-items: stretch;
+  direction: ltr;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(transparent 49%, var(--line) 50%, transparent 51%);
+}
+.token-bars > div {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  flex: 1;
+}
+.token-bars i {
+  display: block;
+  width: 100%;
+  max-width: 36px;
+  border-radius: 4px 4px 0 0;
+  background: color-mix(in srgb, var(--accent) 45%, var(--soft));
+}
+.token-bars > div[data-selected="true"] i {
+  background: var(--accent);
+}
+.token-bars > div[data-selected="true"] {
+  border-top: 3px solid var(--accent);
+}
+.codex-statistics .token-bars input[type="range"] {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.token-bars:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+@container (max-width: 320px) {
+  .codex-statistics dl > div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 5px;
+  }
+  .codex-statistics dd {
+    max-width: 60%;
+    text-align: right;
+  }
+}
+
+.chat-usage-group summary {
+  min-height: 44px;
+  padding-block: 10px;
+  cursor: pointer;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.chat-usage-group + .chat-usage-group {
+  border-block-start: 1px solid var(--line);
+}

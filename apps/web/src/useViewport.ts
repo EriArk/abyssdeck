@@ -9,6 +9,7 @@ export function useViewport() {
     let tallest = window.visualViewport?.height ?? window.innerHeight;
     let keyboard = false;
     let frame = 0;
+    let lastGeometry = "";
     const update = () => {
       const viewport = window.visualViewport;
       const height = viewport ? viewport.height : window.innerHeight;
@@ -31,6 +32,39 @@ export function useViewport() {
         `${Number.isFinite(top) ? Math.max(0, top) : 0}px`,
       );
       document.documentElement.dataset.keyboard = String(keyboard);
+      // Dialogs measure CSS based on --app-height. A raw resize precedes this
+      // animation frame and would capture the previous orientation's height.
+      const geometry = [
+        window.innerWidth,
+        viewport?.width,
+        height,
+        top,
+        viewport?.offsetLeft,
+        keyboard,
+      ].join("/");
+      if (lastGeometry !== geometry) {
+        lastGeometry = geometry;
+        window.dispatchEvent(new Event("workspace-viewport"));
+      }
+      const available = height <= 300 ? "tiny" : height <= 540 ? "short" : "normal";
+      if (document.documentElement.dataset.chatHeight !== available) {
+        document.documentElement.dataset.chatHeight = available;
+        window.dispatchEvent(new Event("workspace-chat-height"));
+      }
+      // With a landscape keyboard the chat frame can be shorter than its
+      // controls. Keep the active input row in that frame without scrolling
+      // the conversation, the document, other editors or the remote desktop.
+      if (keyboard && document.activeElement?.matches("textarea")) {
+        const row = document.activeElement.closest(".composer-input, .gpt-input-row");
+        const pane = row?.closest<HTMLElement>(".chat-pane, .gpt-chat");
+        if (row && pane && pane.scrollHeight > pane.clientHeight) {
+          const box = pane.getBoundingClientRect();
+          const controls = row.getBoundingClientRect();
+          const bottom = Math.min(box.bottom, height + Math.max(0, top));
+          if (controls.bottom > bottom - 4) pane.scrollTop += controls.bottom - bottom + 4;
+          else if (controls.top < box.top) pane.scrollTop += controls.top - box.top;
+        }
+      }
     };
     const schedule = () => {
       cancelAnimationFrame(frame);

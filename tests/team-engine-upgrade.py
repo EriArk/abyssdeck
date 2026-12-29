@@ -22,7 +22,7 @@ class CheckpointTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.state = Path(self.temp.name)
+        self.state = Path(self.temp.name) / 'services/codex-web'
         self.data = self.state / 'data'
         self.team = self.data / 'team'
         self.team.mkdir(parents=True)
@@ -72,6 +72,37 @@ class CheckpointTest(unittest.TestCase):
 
     def create(self):
         return checkpoint.create(self.state, self.target, 'aaaaaaa')
+
+    def test_direct_owner_machine_exact_activation_refuses_drift_and_restores(self):
+        from owner_server_activation import candidate
+        ssh = {'target': 'hub-host', 'configFile': str(self.state / 'ssh/config')}
+        self.config.update(devices=[dict(id='hub-host',platform='linux',name='Сервер',ssh=ssh)],
+                           machines=[dict(id='pc')],projects=[dict(id='old',machineId='pc')],
+                           nativeGpt=dict(userId=OWNER))
+        root = self.state.parent.parent / 'storage/abyssdeck-server'
+        path = self.state / 'config.json'
+        path.write_text(json.dumps(self.config))
+        self.create()
+        approved = candidate(self.state, self.config, root)
+        self.assertEqual(self.config['devices'],approved['devices'])
+        self.assertEqual(approved['machines'][-1]['ssh'],ssh)
+        self.assertTrue(approved['machines'][-1]['ownerServer'])
+        self.assertEqual(approved['projects'][0],self.config['projects'][0])
+        self.assertEqual(approved['projects'][1]['workingDirectory'],str(root / 'Projects/Workspace'))
+        with self.assertRaises(RuntimeError):
+            candidate(self.state, approved, root)
+        with self.assertRaises(RuntimeError):
+            candidate(self.state, dict(self.config,devices=[]), root)
+        path.write_text(json.dumps(approved))
+        checkpoint.admission(self.state,self.target,owner_server_root=root)
+        with self.assertRaises(RuntimeError):
+            checkpoint.admission(self.state,self.target)
+        approved['machines'][-1]['allowedProjectRoots']=['/']
+        path.write_text(json.dumps(approved))
+        with self.assertRaisesRegex(RuntimeError,'CHECKPOINT_CONFIG_CHANGED'):
+            checkpoint.admission(self.state,self.target,owner_server_root=root)
+        checkpoint.restore(self.state,self.target)
+        self.assertEqual(json.loads(path.read_text()),self.config)
 
     def test_exact_restore_retains_private_namespaces_assets_unknown_receipts_and_profile_inodes(self):
         old_profile = self.profile.stat().st_ino

@@ -1,10 +1,17 @@
-import { chatQuestions } from "@codex-web/shared";
+import { chatQuestions, goalSchema, type ThreadGoal } from "@codex-web/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { workspaceSocket } from "./accountStorage.ts";
 import { ApiError, api, messageOf } from "./api";
 import { mergeHistorySnapshot, mergeTurnOutcomes, sameSubmittedMessage } from "./historyState";
 import type { Approval, Attachment, History, HubEvent, Message, TurnSettings } from "./types";
+export type NativeUpdate = {
+  goal?: ThreadGoal | null;
+  compacted?: boolean;
+  compactEvent?: number;
+  event: number;
+};
 export interface ChatState extends History {
+  nativeUpdate?: NativeUpdate;
   loading: boolean;
   loadingOlder: boolean;
   error: string;
@@ -133,6 +140,18 @@ export function useWorkspace(threadId: string) {
           let messages = s.messages,
             thread = s.thread,
             approvals = s.approvals;
+          let nativeUpdate = s.nativeUpdate;
+          if (event.type === "thread.goal") {
+            const state = goalSchema.nullable().safeParse(p.goal);
+            if (state.success) nativeUpdate = { ...nativeUpdate, event: seq, goal: state.data };
+          }
+          if (event.type === "thread.compaction" && typeof p.completed === "boolean")
+            nativeUpdate = {
+              ...nativeUpdate,
+              compacted: p.completed,
+              compactEvent: seq,
+              event: seq,
+            };
           let progress = s.progress;
           let turnOutcomes = s.turnOutcomes;
           if (
@@ -248,6 +267,7 @@ export function useWorkspace(threadId: string) {
             thread,
             approvals,
             progress,
+            nativeUpdate,
             turnOutcomes,
             lastSeq: seq,
             error,

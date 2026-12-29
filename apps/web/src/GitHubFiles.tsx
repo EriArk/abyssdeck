@@ -5,11 +5,13 @@ import {
   type RepositoryFiles,
   repositoryFilePathSchema,
 } from "@codex-web/shared";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
+import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ActivitySourceWindow } from "./ActivitySourceWindow";
 import { AutoTextarea } from "./AutoTextarea";
 import { ApiError, api, messageOf } from "./api";
+import { GitDiff } from "./GitDiff";
+import { exceedsDiffLimit, reviewDiff } from "./gitDiffModel";
 import { githubDraftStorage as storage } from "./githubDraftStorage";
 import { WindowHeading, WindowScope } from "./WindowHeading";
 import "./space-activity.css";
@@ -45,28 +47,17 @@ const decode = (s: string) =>
   new TextDecoder("utf-8", { fatal: true }).decode(
     Uint8Array.from(atob(s), (c) => c.charCodeAt(0)),
   );
-function diff(before: string, after: string) {
-  const a = before.split("\n"),
-    b = after.split("\n");
-  let start = 0,
-    end = 0;
-  while (start < a.length && start < b.length && a[start] === b[start]) start++;
-  while (
-    end < a.length - start &&
-    end < b.length - start &&
-    a[a.length - 1 - end] === b[b.length - 1 - end]
-  )
-    end++;
-  const from = Math.max(0, start - 3),
-    tail = Math.min(3, end);
-  return [
-    `@@ -${from + 1},${a.length - end - from + tail} +${from + 1},${b.length - end - from + tail} @@`,
-    ...a.slice(Math.max(0, start - 3), start).map((v) => " " + v),
-    ...a.slice(start, a.length - end).map((v) => "-" + v),
-    ...b.slice(start, b.length - end).map((v) => "+" + v),
-    ...a.slice(a.length - end, a.length - end + 3).map((v) => " " + v),
-  ].join("\n");
-}
+
+const ReviewDiff = memo(function ReviewDiff({ before, after }: { before: string; after: string }) {
+  const text = reviewDiff(before, after);
+  // A remote review must show the entire proposed change. Keep a single
+  // selectable text block for large reviews instead of mounting thousands of rows.
+  return text.length > 262144 || exceedsDiffLimit(text) ? (
+    <pre className="github-file-text">{text}</pre>
+  ) : (
+    <GitDiff text={text} />
+  );
+});
 export function GitHubFilesButton({
   projectId,
   projectName,
@@ -116,7 +107,10 @@ function GitHubFiles({
       baseBranch?: string;
       observation: GitHubWorkObservation & { binding: string };
     } | null>(null);
-  const [fileAction, setFileAction] = useState<"create" | "folder" | "rename" | null>(null);
+  const [pathDraft, setPathDraft] = useState<{
+    source: string;
+    action: "create" | "folder" | "rename";
+  } | null>(null);
   const [destination, setDestination] = useState("");
   const [review, setReview] = useState<Review | null>(null);
   // Restore after the parent modal enters the top layer, so recovery stays on top.
@@ -181,12 +175,29 @@ function GitHubFiles({
     }
   };
   const snapshot = data?.repositoryFiles;
+  const source = JSON.stringify([
+    data?.binding,
+    data?.repositoryId,
+    data?.identity.id,
+    snapshot?.branch,
+    snapshot?.head,
+    snapshot?.path,
+  ]);
+  const fileAction = pathDraft?.source === source ? pathDraft.action : null;
+  const preview = useMemo(() => {
+    const file = snapshot?.file;
+    if (!file || file.content === null) return null;
+    try {
+      return decode(file.content);
+    } catch {
+      return null;
+    }
+  }, [snapshot?.file]);
   const editFile = () => {
     try {
-      if (!data || (!snapshot?.file?.content && snapshot?.file?.content !== "")) return;
-      const f = snapshot.file!;
-      decode(f.content!);
-      const bytes = Uint8Array.from(atob(f.content!), (c) => c.charCodeAt(0));
+      const f = snapshot?.file;
+      if (!data || !snapshot || !f || f.content === null || preview === null) return;
+      const bytes = Uint8Array.from(atob(f.content), (c) => c.charCodeAt(0));
       setEdit({
         file: new File([bytes], f.path.split("/").at(-1)!, { type: "text/plain" }),
         source: `github:${data.repositoryId}:${data.identity.id}:${snapshot.branch}:${snapshot.head}:${f.path}`,
@@ -199,7 +210,7 @@ function GitHubFiles({
   };
   const beginAction = (action: "create" | "folder" | "rename") => {
     setError("");
-    setFileAction(action);
+    setPathDraft({ source, action });
     const directory = snapshot?.file
       ? snapshot.path.split("/").slice(0, -1).join("/")
       : snapshot?.path;
@@ -248,7 +259,7 @@ function GitHubFiles({
       };
       await storage.setItem(key, JSON.stringify(next));
       setReview(next);
-      setFileAction(null);
+      setPathDraft(null);
     } catch (e) {
       setError(messageOf(e));
     }
@@ -273,7 +284,7 @@ function GitHubFiles({
         snapshot: next,
         observation: { ...data, repositoryFiles: next },
       });
-      setFileAction(null);
+      setPathDraft(null);
       setError("");
     } catch (e) {
       setError(messageOf(e));
@@ -293,7 +304,7 @@ function GitHubFiles({
       >
         <WindowHeading
           title={"Файлы GitHub"}
-          context={projectName + (data?.repository ? " · " + data.repository : "")}
+          context={data?.repository ? `${data.repository} · ${projectName}` : projectName}
           onClose={onClose}
           closeLabel="Закрыть файлы GitHub"
         />
@@ -309,6 +320,9 @@ function GitHubFiles({
             <input
               aria-label="Ветка GitHub"
               value={branch}
+              autoCapitalize="none"
+              spellCheck={false}
+              disabled={busy}
               onChange={(e) => setBranch(e.target.value)}
             />
           </label>
@@ -316,11 +330,30 @@ function GitHubFiles({
             Открыть ветку
           </button>
         </form>
-        <div className="github-file-body">
+        <div className="github-file-body" key={source}>
           {error && <p role="alert">{error}</p>}
           {busy && <p role="status">Читаю GitHub…</p>}
           {snapshot && (
             <>
+              <div className="github-source">
+                <Icon name="branch" size={17} />
+                <strong>{snapshot.branch}</strong>
+                <code title={snapshot.head}>{snapshot.head.slice(0, 8)}</code>
+              </div>
+              <div className="github-file-path">
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy || !snapshot.path}
+                  onClick={() =>
+                    void read(snapshot.path.split("/").slice(0, -1).join("/"), snapshot.branch)
+                  }
+                >
+                  <Icon name="arrow-up" size={15} />
+                  Папка выше
+                </button>
+                <span>{snapshot.path || "Корень"}</span>
+              </div>
               <div className="github-file-review-tools">
                 <button
                   type="button"
@@ -328,7 +361,7 @@ function GitHubFiles({
                   disabled={busy}
                   onClick={() => beginAction("create")}
                 >
-                  Новый файл
+                  <Icon name="file-plus" size={16} /> Новый файл
                 </button>
                 <button
                   type="button"
@@ -336,7 +369,7 @@ function GitHubFiles({
                   disabled={busy}
                   onClick={() => beginAction("folder")}
                 >
-                  Новая папка
+                  <Icon name="folder-plus" size={16} /> Новая папка
                 </button>
               </div>
               {fileAction && (
@@ -357,6 +390,8 @@ function GitHubFiles({
                       aria-label="Путь файла"
                       value={destination}
                       maxLength={240}
+                      autoCapitalize="none"
+                      spellCheck={false}
                       onChange={(e) => setDestination(e.target.value)}
                       autoFocus
                     />
@@ -365,7 +400,7 @@ function GitHubFiles({
                     <p>Папку сохранит файл .gitkeep. Его содержимое откроется в редакторе.</p>
                   )}
                   <div className="github-file-review-tools">
-                    <button type="button" className="secondary" onClick={() => setFileAction(null)}>
+                    <button type="button" className="secondary" onClick={() => setPathDraft(null)}>
                       Отмена
                     </button>
                     <button
@@ -381,29 +416,21 @@ function GitHubFiles({
                   </div>
                 </form>
               )}
-              <div className="github-file-path">
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={busy || !snapshot.path}
-                  onClick={() =>
-                    void read(snapshot.path.split("/").slice(0, -1).join("/"), snapshot.branch)
-                  }
-                >
-                  Папка выше
-                </button>
-                <span>{snapshot.path || "Корень"}</span>
-              </div>
+              {!busy && snapshot.entries?.length === 0 && (
+                <p className="github-file-empty">В этой папке пока нет файлов.</p>
+              )}
               {snapshot.entries?.map((e) => (
                 <button
                   type="button"
                   className="github-file-entry"
                   key={e.path}
+                  title={e.path}
                   disabled={busy}
                   onClick={() => void read(e.path, snapshot.branch)}
                 >
                   <Icon name={e.kind === "directory" ? "folder" : "file"} />
                   <span>{e.name}</span>
+                  <Icon name="chevron" size={16} />
                 </button>
               ))}
               {snapshot.directory && (
@@ -434,7 +461,7 @@ function GitHubFiles({
                     <button
                       className="primary"
                       type="button"
-                      disabled={snapshot.file.content === null}
+                      disabled={busy || preview === null}
                       onClick={editFile}
                     >
                       Редактировать файл
@@ -456,17 +483,17 @@ function GitHubFiles({
                       Удалить
                     </button>
                   </div>
-                  <pre>
-                    {snapshot.file.content !== null
-                      ? (() => {
-                          try {
-                            return decode(snapshot.file!.content!);
-                          } catch {
-                            return "Не текст UTF-8";
-                          }
-                        })()
-                      : "Для редактирования доступны текстовые файлы до 100 МиБ."}
-                  </pre>
+                  {preview ? (
+                    <pre className="github-file-text">{preview}</pre>
+                  ) : (
+                    <p className="github-file-empty">
+                      {preview === ""
+                        ? "Файл пуст."
+                        : snapshot.file.content === null
+                          ? "Можно редактировать текстовые файлы до 100 МиБ."
+                          : "Файл не удалось прочитать как текст UTF-8."}
+                    </p>
+                  )}
                 </>
               )}
             </>
@@ -826,7 +853,7 @@ function GitHubFileReview({
         onClose();
       }}
     >
-      <header className="panel-heading">
+      <header className="panel-heading notebook-heading">
         <div>
           <strong>
             {target === "pr" ? "Новый PR" : target === "branch" ? "Новая ветка" : "Коммит GitHub"}
@@ -846,6 +873,22 @@ function GitHubFileReview({
         </button>
       </header>
       <div className="github-file-body">
+        <div className="github-source">
+          <Icon name="repository" size={18} />
+          <strong>{value.origin?.repository ?? `Репозиторий #${value.repositoryId}`}</strong>
+          <span>
+            {value.origin?.identity.login
+              ? `@${value.origin.identity.login}`
+              : `ID ${value.identityId}`}
+          </span>
+        </div>
+        {target !== "pr" && (
+          <div className="github-source">
+            <Icon name="branch" size={17} />
+            <strong>{value.input.branch}</strong>
+            <code title={value.input.head}>{value.input.head.slice(0, 8)}</code>
+          </div>
+        )}
         {target !== "pr" ? (
           <>
             {!value.operation && !value.branchStep && (
@@ -930,8 +973,15 @@ function GitHubFileReview({
               )}
               {value.action === "rename" ? (
                 <p>Содержимое сохраняется без изменений. Оба пути войдут в один коммит.</p>
+              ) : value.origin?.repositoryFiles?.directory ? null : value.oldText ||
+                value.newText ? (
+                <ReviewDiff before={value.oldText} after={value.newText} />
               ) : (
-                <pre>{diff(value.oldText, value.newText)}</pre>
+                <p className="github-file-empty">
+                  {value.action === "create"
+                    ? "Новый файл будет пустым."
+                    : "Нет текста для сравнения."}
+                </p>
               )}
             </section>
           </>

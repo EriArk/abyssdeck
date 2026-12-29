@@ -164,6 +164,8 @@ Storage quotas and conservative weekly compaction: [Storage](STORAGE.md).
 
 ## Engine updates after Team activation
 
+For the original owner's direct server connection, see the [server workspace runbook](OWNER_SERVER.md). Its first activation reuses the existing host device and the bound ChatGPT login.
+
 `ops/linux/upgrade-engine.py` now supports an already-enabled Team. This is host tooling, not a new browser endpoint. Keep `engine_checkpoint.py` beside it in the exact verified release checkout. The proof additionally requires `teamCheckpoint`, `teamRollback`, `teamUpgradeAdmission` and `codexContinuityPreflight`; `--check` validates configuration/revisions and reads all-user activity without stopping services. First-owner activation keeps its separate, tested migration path.
 
 The updater first prepares file copies and the restore rehearsal while the gateway and engine remain online, holding the deployment and GPT host locks. This preparation has no valid checkpoint manifest and cannot be restored. After the existing all-user/terminal reservation confirms admission, the updater closes the gateway and stops the engine. It re-enumerates files, reconciles changed/added/deleted paths and takes fresh SQLite backups including committed WAL. A preparation failure leaves the running pair untouched; a final snapshot failure restarts the original pair.

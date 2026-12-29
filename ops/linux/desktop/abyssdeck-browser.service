@@ -1,0 +1,12 @@
+[Unit]
+Description=AbyssDeck browser (separate local WebKit profile)
+PartOf=graphical-session.target
+After=graphical-session-pre.target abyssdeck-monitor.service
+ConditionEnvironment=WAYLAND_DISPLAY
+[Service]
+Type=notify
+Environment=GI_TYPELIB_PATH=%h/.local/share/abyssdeck/desktop/lib/girepository-1.0
+Environment=GDK_BACKEND=wayland
+ExecStart=/usr/bin/python3 -B %h/.local/share/abyssdeck/desktop/browser.py
+UMask=0077
+TimeoutStartSec=15

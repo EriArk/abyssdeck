@@ -12,6 +12,7 @@ export interface Session {
   originalOwner?: boolean;
 }
 export interface Machine {
+  ownerServer?: boolean;
   id: string;
   name: string;
   type: "ssh-windows" | "ssh-linux" | "local-linux" | "server-workspace";
@@ -22,6 +23,9 @@ export interface Machine {
   remoteAvailable: boolean;
 }
 export interface Project {
+  fileSearchScope?: string;
+  ownerServer?: boolean;
+  serverHome?: boolean;
   serverArchived?: boolean;
   pinned?: boolean;
   archived?: boolean;
@@ -38,6 +42,7 @@ export interface Project {
   remoteAvailable: boolean;
 }
 export interface Thread {
+  section?: import("@codex-web/shared").ChatSection;
   bridgeDoctor?: boolean;
   pinned?: boolean;
   id: string;

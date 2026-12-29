@@ -38,7 +38,12 @@ export async function nativeOperation(r,read,control,load=()=>nativeModule(),run
  }});
  const proxy=new Proxy(scope,{get(t,k){if(k==='get')return(a,...args)=>a===m.CUt?guarded:t.get(a,...args);const v=Reflect.get(t,k,t);return typeof v==='function'?v.bind(t):v;}});
  try{
- if(r.action==='regenerate')await m.z$(proxy,{conversationId:localId,isTemporaryChat:false,messageId:r.messageId,retry:{source:'regenerate',model:{slug:r.nativeModel,thinkingEffort:r.nativeEffort}}});
+ if(r.action==='regenerate'&&m.directRegeneration) {
+  await m.z$(proxy,{conversationId:localId,isTemporaryChat:false,source:'regenerate',
+   model:{slug:r.nativeModel,thinkingEffort:r.nativeEffort},promptMessageId:r.promptId,
+   startupSignal,requireDispatchAcceptance:true,systemHints:scope.get(m.UNt,localId),
+   isSubmissionCurrent:()=>admitted&&!startupSignal.aborted&&sameAccount()});
+ }else if(r.action==='regenerate')await m.z$(proxy,{conversationId:localId,isTemporaryChat:false,messageId:r.messageId,retry:{source:'regenerate',model:{slug:r.nativeModel,thinkingEffort:r.nativeEffort}}});
  else{
   const messages=m.lDt({attachments:[],prompt:r.text,systemHints:scope.get(m.UNt,localId)});
   if(r.action==='edit')messages.message={...messages.message,...source.message,metadata:{...source.message.metadata}};

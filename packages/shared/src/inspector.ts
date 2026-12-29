@@ -6,6 +6,8 @@ export type ProjectFileEntry = {
   modifiedAt: number;
 };
 export type ProjectDirectory = {
+  watch?: string;
+  modifiedAtMs?: number;
   path: string;
   entries: ProjectFileEntry[];
   nextOffset: number | null;
@@ -34,6 +36,8 @@ export type ProjectGit = {
 };
 export type ProjectDiff = { path: string; staged: boolean; text: string; truncated: boolean };
 export type InspectRequest =
+  | { op: "watchDirectory"; path: string }
+  | { op: "validateFiles"; paths: string[] }
   | {
       op: "directory";
       path: string;

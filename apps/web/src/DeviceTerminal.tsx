@@ -359,7 +359,9 @@ export function DeviceTerminal({
       <div className="device-console-heading">
         {sessionPicker}
         <div className="device-terminal-status">
-          <span className={connected ? "online" : ""}>{status}</span>
+          <span className={connected ? "online" : ""} role="status" title={status}>
+            <span>{status}</span>
+          </span>
           {readingHistory && (
             <button
               type="button"

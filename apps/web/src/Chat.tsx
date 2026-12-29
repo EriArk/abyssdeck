@@ -25,9 +25,10 @@ import { AttachmentList, useAttachments } from "./AttachmentPicker";
 import { AutoTextarea } from "./AutoTextarea";
 import { accountSessionStorage as sessionStorage, workspaceMediaUrl } from "./accountStorage.ts";
 import { api } from "./api";
+import { ChatFork, type ForkSelection } from "./ChatFork";
 import { ComposerOptions, useTurnSettings } from "./ComposerOptions";
 import { ConnectionRecovery, type RecoveryOutcome } from "./ConnectionRecovery";
-import { ContextUsage } from "./ContextUsage";
+import { ContextUsage, type ToolRequest } from "./ContextUsage";
 import { CopyButton } from "./CopyButton";
 import { hasChatSelection } from "./chatSelection";
 import { composerShortcut } from "./composerShortcut";
@@ -47,8 +48,9 @@ import { TurnDetails } from "./TurnDetails";
 import { taskEndLabel, turnFailureMessage } from "./turnOutcome";
 import { useCompletionPosition } from "./useCompletionPosition";
 import "./taskBoundary.css";
+import "./compactChat.css";
 import { ElicitationCard } from "./ElicitationCard";
-import type { Approval, Attachment, Message, Result, TurnSettings } from "./types";
+import type { Approval, Attachment, Message, Result, Thread, TurnSettings } from "./types";
 import { UpdateNotice } from "./UpdateNotice";
 import type { ChatState } from "./useWorkspace";
 import { useWebHandoff } from "./WebHandoff";
@@ -288,6 +290,8 @@ export function ApprovalCard({
 }
 export function Chat({
   machineId,
+  machineName,
+  ownerServer,
   projectId,
   threadId,
   state,
@@ -313,12 +317,30 @@ export function Chat({
   canMarkSeen,
   speechVisible,
   onCapture,
+  onFork,
+  onFiles,
+  onDesktop,
+  toolRequest,
+  consumeToolRequest,
+  onSectionChange,
+  onRelated,
+  onRecent,
 }: {
+  onRecent: (id: string) => void;
+  onRelated: (id: string) => void;
+  onSectionChange: import("./ThreadManagement").SectionChange;
+  toolRequest?: ToolRequest;
+  consumeToolRequest?: () => void;
+  onFiles?: () => void;
+  onDesktop?: () => void;
+  onFork?: (thread: Thread) => void;
   onCapture?: (message: Message) => void;
   completion?: ThreadActivity;
   canMarkSeen: boolean;
   speechVisible: boolean;
   machineId?: string;
+  machineName?: string;
+  ownerServer?: boolean;
   projectId: string;
   threadId: string;
   state: ChatState;
@@ -441,6 +463,14 @@ export function Chat({
   useEffect(() => {
     setDetailsOpen(false);
   }, [threadId]);
+  const [fork, setFork] = useState<ForkSelection>();
+  useEffect(() => {
+    setFork((selection) =>
+      selection?.threadId === threadId && selection.projectId === projectId && visible
+        ? selection
+        : undefined,
+    );
+  }, [threadId, projectId, visible]);
   const [draft, setDraft] = useState("");
   const active = ["running", "starting", "waiting_approval"].includes(state.thread.status);
   const lastMessage = state.messages.at(-1);
@@ -609,6 +639,19 @@ export function Chat({
   return (
     <GitHubLinkContext.Provider value={projectId}>
       <section className="chat-pane pane" aria-label="Чат" data-visible={visible}>
+        {onFork && fork?.threadId === threadId && fork.projectId === projectId && visible && (
+          <ChatFork
+            key={JSON.stringify([threadId, fork.turnId, fork.messageId])}
+            source={fork}
+            title={state.thread.title}
+            onClose={() => setFork(undefined)}
+            blocked={busy || sending || writeBlocked}
+            onOpen={(thread) => {
+              setFork(undefined);
+              onFork(thread);
+            }}
+          />
+        )}
         <div className="chat-reading-area">
           <div
             className="chat-scroll"
@@ -636,21 +679,41 @@ export function Chat({
                 </div>
               )}
               {!threadId ? (
-                <div className="empty-state chat-empty">
+                <div className="empty-state chat-empty project-start">
                   <div className="empty-symbol">
-                    <Icon name="chat" size={30} />
+                    <Icon name={ownerServer ? "server" : "chat"} size={30} />
                   </div>
-                  <div className="eyebrow">Рабочее пространство</div>
-                  <h2>С чего начнём?</h2>
+                  {!ownerServer && (
+                    <div className="eyebrow">{machineName || "Рабочее пространство"}</div>
+                  )}
+                  <h2>{ownerServer ? "Работа на сервере" : "С чего начнём?"}</h2>
                   <p>
-                    Открой диалог или создай новый.
-                    <br />
-                    Код и инструменты уже на твоём компьютере.
+                    {ownerServer
+                      ? "Файлы и команды останутся на сервере. Компьютер можно выключить."
+                      : "Выбери диалог или начни новый."}
                   </p>
-                  <button type="button" className="primary" onClick={onCreate} disabled={busy}>
-                    <Icon name="plus" />
-                    Новый диалог
-                  </button>
+                  <div className="start-actions">
+                    <button
+                      type="button"
+                      className="primary"
+                      onClick={onCreate}
+                      disabled={busy || !projectId}
+                    >
+                      <Icon name="plus" size={18} /> Новый диалог
+                    </button>
+                    {onFiles && (
+                      <button type="button" className="secondary" onClick={onFiles}>
+                        <Icon name="folder" size={18} />
+                        Файлы
+                      </button>
+                    )}
+                    {onDesktop && (
+                      <button type="button" className="secondary" onClick={onDesktop}>
+                        <Icon name="remote" size={18} />
+                        Рабочий стол
+                      </button>
+                    )}
+                  </div>
                 </div>
               ) : state.loading ? (
                 <div className="empty-state">
@@ -677,9 +740,10 @@ export function Chat({
                     !state.error && (
                       <div className="empty-state chat-empty">
                         <div className="empty-symbol">
-                          <Icon name="folder" size={30} />
+                          <Icon name={ownerServer ? "server" : "folder"} size={30} />
                         </div>
-                        <h2>Новый диалог, чистый лист.</h2>
+                        <h2>Что нужно сделать?</h2>
+                        {machineName && <p>{machineName}</p>}
                       </div>
                     )}
                   {state.messages.map((message, index) => (
@@ -724,6 +788,44 @@ export function Chat({
                                 text={message.text}
                               />
                             )}
+                            {onFork &&
+                              !!message.turnId &&
+                              message.role === "assistant" &&
+                              (message.phase === "final_answer" || !message.phase) &&
+                              !message.questions?.length &&
+                              !message.sendState &&
+                              message.text.trim() &&
+                              state.thread.id === threadId &&
+                              state.thread.projectId === projectId &&
+                              !state.thread.bridgeDoctor &&
+                              state.thread.historyMode !== "saved" &&
+                              message.turnId !== state.thread.activeTurnId &&
+                              !["failed", "interrupted"].includes(
+                                state.turnOutcomes?.[message.turnId]?.status ?? "",
+                              ) &&
+                              state.messages[index + 1]?.turnId !== message.turnId && (
+                                <button
+                                  type="button"
+                                  className="icon-button branch-answer"
+                                  title="Новая ветка с этим ответом"
+                                  aria-label="Новая ветка с этим ответом"
+                                  onClick={() => {
+                                    if (message.turnId)
+                                      setFork({
+                                        projectId,
+                                        threadId,
+                                        turnId: message.turnId,
+                                        messageId: message.id,
+                                        time: time(message.createdAt),
+                                        excerpt:
+                                          message.text.trim().slice(0, 220) +
+                                          (message.text.trim().length > 220 ? "…" : ""),
+                                      });
+                                  }}
+                                >
+                                  <Icon name="branch" size={17} />
+                                </button>
+                              )}
                             {onCapture && !message.sendState && message.text.trim() && (
                               <button
                                 type="button"
@@ -1009,7 +1111,11 @@ export function Chat({
                 />
                 <span>
                   {queue.busy
-                    ? "Передаём сообщение…"
+                    ? queue.operation === "reorder"
+                      ? "Меняем порядок…"
+                      : queue.operation === "change"
+                        ? "Обновляем очередь…"
+                        : "Передаём сообщение…"
                     : sending
                       ? attachments.files.length
                         ? "Передаём вложения…"
@@ -1057,6 +1163,40 @@ export function Chat({
               )}
             </div>
           )}
+          <ContextUsage
+            key={`context:${threadId}`}
+            onRecent={onRecent}
+            onRelated={onRelated}
+            onSectionChange={onSectionChange}
+            toolRequest={toolRequest}
+            consumeToolRequest={consumeToolRequest}
+            projectId={projectId}
+            threadId={threadId}
+            title={state.thread.title}
+            machineName={machineName}
+            visible={visible}
+            active={active}
+            live={state.nativeUpdate}
+            readOnly={
+              state.thread.historyMode === "saved" ||
+              state.thread.bridgeDoctor ||
+              state.thread.id !== threadId
+            }
+            blocked={
+              busy ||
+              writeBlocked ||
+              queue.busy ||
+              handoff.pending ||
+              pendingRetry ||
+              dictation.locked ||
+              unconfirmed
+            }
+            draft={draft}
+            onDraft={(value) => {
+              saveDraft(value);
+              requestAnimationFrame(() => composer.current?.focus({ preventScroll: true }));
+            }}
+          />
           <MessageNavigation
             scope={"codex:" + threadId}
             scroller={scroller}
@@ -1074,7 +1214,6 @@ export function Chat({
           <TurnDetails threadId={threadId} turnId={detailsTurn ?? null} />
         )}
         {handoff.panel}
-        <ContextUsage key={`context:${threadId}`} threadId={threadId} active={active} />
         {sendError && (
           <div className="send-error" role="alert">
             <span>{sendError}</span>
@@ -1104,7 +1243,9 @@ export function Chat({
         )}
         <form
           className="composer"
-          style={state.thread.historyMode === "saved" ? { display: "none" } : undefined}
+          style={
+            !threadId || state.thread.historyMode === "saved" ? { display: "none" } : undefined
+          }
           onDragOver={(e) => {
             if (e.dataTransfer.types.includes("Files")) e.preventDefault();
           }}

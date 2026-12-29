@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Host-only adapter replacement, one exact idle native profile at a time.
 
-Build the target from the existing application image, changing adapter files only.
+By default replace only the adapter. --package verifies the pinned official client
+and its adapter together, after creating a stopped, private rollback checkpoint.
 Keeps the private profile and the stopped previous container; never replays work.
 """
 import argparse
@@ -97,6 +98,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ['name', 'expected', 'image', 'profile', 'state', 'revision']:
         parser.add_argument('--' + key, required=True)
+    parser.add_argument('--package', action='store_true', help='Require the pinned package and a verified stopped-profile trial')
     parser.add_argument('--completed-turn', nargs=2, metavar=('CONVERSATION', 'NODE'),
                         help='Exact canonical final for the operator-observed selected chat with a stale Stop indicator')
     parser.add_argument('--owner-recovery-reason',
@@ -140,6 +142,14 @@ def replace(args, locks):
     (proof / 'before.json').write_text(json.dumps(old))
     prior = args.name + '-before-' + args.revision
     assert prior not in output(['docker', 'ps', '-a', '--format', '{{.Names}}']).splitlines()
+    package = getattr(args, 'package', False)
+    if package:
+        import native_package
+        if not enrolled: raise RuntimeError('NATIVE_ENROLLMENT_REQUIRED')
+        if not native_package.profile_available(profile, locks):
+            print(json.dumps({'deferred': 'codex_uses_profile'}))
+            return
+        image_id = native_package.preflight(args, old, profile, proof, inspect)
     before = request(args.name, 'status')
     if before['manual']: raise RuntimeError('EXISTING_MANUAL_OWNER')
     assert_idle(user_id)
@@ -158,30 +168,48 @@ def replace(args, locks):
                                                'ownerRecoveryReason': recovery}))
 
     def end_lease():
+        nonlocal released
         for _ in range(40):
             try:
+                if package:
+                    status = request(args.name, 'status')
+                    if not status['manual']:
+                        released = True
+                        return status
                 request(args.name, 'endManual', leaseId=lease)
+                released = True
                 return request(args.name, 'status')
-            except (subprocess.CalledProcessError, ValueError): time.sleep(1)
+            except (subprocess.CalledProcessError, ValueError):
+                if released: raise
+                time.sleep(1)
         raise RuntimeError('NATIVE_SOCKET_NOT_READY')
 
-    renamed = created = False
+    renamed = created = released = False
     try:
         assert_idle(user_id)  # Close the admission race before stopping the native process.
         assert binding_path.exists() == enrolled
         assert json.loads(identity_path.read_text()) == binding
         run(['docker', 'update', '--restart', 'no', args.name], stdout=subprocess.DEVNULL)
         run(['docker', 'stop', '--timeout', '30', args.name], stdout=subprocess.DEVNULL)
+        if package:
+            native_package.evaluate(args, old, profile, proof, image_id, inspect, clone_args)
+            assert_idle(user_id)
         run(['docker', 'rename', args.name, prior]); renamed = True
         run(clone_args(old, args.image, profile, proof), stdout=subprocess.DEVNULL); created = True
+        if package and inspect(args.name)['Image'] != image_id:
+            raise RuntimeError('NATIVE_IMAGE_CHANGED')
         run(['docker', 'start', args.name], stdout=subprocess.DEVNULL)
         assert binding_path.exists() == enrolled
         assert json.loads(identity_path.read_text()) == binding
         status = end_lease()
+        released = True
+        # Once the manual lease is released a new request may already be live.
+        # Never undo a successful hand-off because a late status write failed.
         assert status['instanceId'] != before['instanceId'] and not status['manual']
         (proof / 'installed.json').write_text(json.dumps({'image': args.image, 'status': status, 'previous': prior}))
         print(json.dumps({'installed': args.name, 'image': args.image, 'previous': prior}))
     except Exception:
+        if released: raise
         if created: run(['docker', 'rm', '-f', args.name], stdout=subprocess.DEVNULL)
         if renamed: run(['docker', 'rename', prior, args.name])
         run(['docker', 'update', '--restart', h['RestartPolicy']['Name'], args.name], stdout=subprocess.DEVNULL)

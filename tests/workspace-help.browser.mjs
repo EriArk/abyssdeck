@@ -7,13 +7,38 @@ import react from "../apps/web/node_modules/@vitejs/plugin-react/dist/index.js";
 import { build } from "../apps/web/node_modules/vite/dist/node/index.js";
 import { handoffFixture } from "./handoff-fixture.mjs";
 
+// The shared fixture still supplies the old section map. Adapt only its props
+// in memory so the test exercises the real settings, dialog and help controls.
+const settingsPages = {
+  name: "workspace-help-settings-pages",
+  enforce: "pre",
+  transform(source, id) {
+    if (id !== resolve("apps/web/tests/fixtures/workspace-help.tsx")) return;
+    return source
+      .replace(
+        '<dialog ref={dialog} aria-label="Настройки приложения">',
+        '<dialog ref={dialog} className="settings-dialog settings-browser" aria-label="Настройки приложения">',
+      )
+      .replace(
+        /sections=\{(\{[^{}]+\})\}/,
+        `docked={false} pages={Object.entries($1).map(([id, render]) => ({
+        id, render, title: {
+          appearance: "Интерфейс", sound: "Звук", connections: "Подключения",
+          library: "История и данные", maintenance: "Обновления и диагностика",
+          access: "Пользователи и доступ"
+        }[id]
+      }))}`,
+      );
+  },
+};
+
 const dir = await mkdtemp(join(tmpdir(), "workspace-help-"));
 await mkdir(".local/qa-help", { recursive: true });
 try {
   await build({
     configFile: false,
     root: resolve("apps/web"),
-    plugins: [react()],
+    plugins: [settingsPages, react()],
     logLevel: "error",
     build: {
       target: "esnext",
@@ -42,6 +67,9 @@ try {
           errors = [];
         page.on("pageerror", (e) => errors.push(e.message));
         await page.goto(origin + "/tests/fixtures/workspace-help.html");
+        await page.evaluate(() => {
+          document.documentElement.dataset.theme = "organizer";
+        });
         const input = page.getByRole("textbox", { name: "Сообщение" });
         await input.press("Control+Enter");
         await expect(page.getByLabel("Отправлено")).toHaveText("1");
@@ -85,13 +113,17 @@ try {
         assert.equal(stolen, false);
         await expect(page.getByRole("dialog")).toHaveCount(0);
         await page.getByRole("button", { name: "Настройки", exact: true }).tap();
-        await page
-          .getByRole("dialog", { name: "Настройки приложения" })
-          .getByRole("button", { name: "Справка и клавиши" })
-          .tap();
+        const settings = page.getByRole("dialog", { name: "Настройки приложения" });
+        const settingsHelp = settings.getByRole("button", { name: "Справка и клавиши" });
+        await expect(settings).toBeVisible();
+        await settings.getByRole("button", { name: "Подключения", exact: true }).tap();
+        await expect(settings.getByText("Настройки сохраняются под справкой.")).toBeVisible();
+        await settingsHelp.tap();
         await expect(page.getByRole("navigation", { name: "Категории справки" })).toBeVisible();
         await page.keyboard.press("Escape");
-        await expect(page.getByRole("dialog", { name: "Настройки приложения" })).toBeVisible();
+        await expect(settings).toBeVisible();
+        await expect(settingsHelp).toBeFocused();
+        await expect(settings.getByText("Настройки сохраняются под справкой.")).toBeVisible();
         await page.getByRole("button", { name: "Закрыть настройки" }).tap();
         await page.getByRole("button", { name: "Справка и клавиши" }).tap();
         const guide = page.getByRole("dialog", { name: "Справка и клавиши" }),

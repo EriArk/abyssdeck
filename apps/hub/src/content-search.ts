@@ -322,13 +322,7 @@ async function searchNative(
           limit: 40,
           ...(cursor ? { cursor } : {}),
         };
-        const result = await rpc.searchThreads(params, signal, receive).catch(async (error) => {
-          if (!(error instanceof HubError) || error.code !== "CODEX_METHOD_UNSUPPORTED")
-            throw error;
-          const fallback = await rpc.request("thread/search", params);
-          if (Array.isArray(fallback.data)) receive(fallback.data);
-          return fallback;
-        });
+        const result = await rpc.searchThreads(params, signal, receive);
         cursor = result.nextCursor;
         if (!cursor || count >= 80) break;
       }

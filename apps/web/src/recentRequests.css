@@ -1,0 +1,98 @@
+.recent-requests,
+.recent-items,
+.recent-items button > span {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+}
+.recent-ack,
+.recent-items button small,
+.codex-actions .recent-jump {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  line-height: 1.35;
+}
+.recent-ack {
+  justify-content: space-between;
+}
+.recent-items button small b {
+  font-weight: 600;
+  margin-inline-start: auto;
+}
+.recent-items button[data-state="completed"] small b {
+  color: var(--accent);
+}
+.recent-items button[data-state="failed"] small b {
+  color: var(--danger, var(--ink));
+}
+.recent-items button time,
+.recent-items button small {
+  font-variant-numeric: tabular-nums;
+}
+.recent-filters {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr);
+}
+.recent-requests .recent-filters :is(input, select) {
+  min-width: 0;
+  width: 100%;
+  font-size: 16px;
+}
+.recent-items {
+  gap: 0;
+}
+.recent-items button > span {
+  gap: 6px;
+  flex: 1;
+}
+.codex-actions .recent-items > button,
+.codex-actions button.recent-jump {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  color: var(--ink);
+  border: none;
+  background: none;
+  box-shadow: none;
+  border-radius: 0;
+  padding: 14px 8px;
+  line-height: 1.45;
+  border-block-end: 1px solid var(--line);
+}
+.codex-actions button.recent-jump {
+  justify-content: space-between;
+  background: var(--row-hover);
+  border: none;
+  border-radius: var(--control-curve);
+  padding: 10px;
+  min-height: 44px;
+}
+.codex-actions .recent-items button:is(:hover, :focus-visible),
+.codex-actions .recent-jump:is(:hover, :focus-visible) {
+  background: var(--selection);
+  border-radius: var(--control-curve);
+}
+.recent-items button strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  font-weight: 500;
+  font-size: 15px;
+}
+.recent-items button svg {
+  flex: none;
+}
+@media (max-width: 410px) {
+  .recent-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -27,6 +27,7 @@ export function ProjectOverviewModal({
     >
       <ProjectOverview
         {...props}
+        key={`${props.scope.client}:${props.scope.projectId}`}
         onClose={onClose}
         onTarget={(target) => {
           onClose();

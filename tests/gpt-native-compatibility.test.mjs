@@ -106,3 +106,57 @@ test("split build resolves account, HTTP, completion and action registry to thei
   delete initial.XDt;
   await assert.rejects(serialized("main", runtime("26.928.31416"), importer), /INCOMPATIBLE/);
 });
+
+test("December uses the live package services, the account and the exact loaded entry", async () => {
+  const entry = "app://-/assets/348410.31468bbfc6.js";
+  const view = {
+    document: { scripts: [{ src: entry }] },
+    electronBridge: { sentryInitOptions: { appVersion: "26.1218.51550" } },
+  };
+  const services = {
+    accountInfo: { readAccountInfo() {} },
+    appActions: { runInPrimaryWindow() {} },
+  };
+  const values = {
+    J3me: { appServices: services },
+    Y2kC: { s() {}, G() {} },
+    CN2q: { createChatGptThreadId() {} },
+    FCmK: { _: { getInstance() {} } },
+    zVVO: { CodexRequest: { getRequestTarget() {} } },
+    W3nr: { submitChatGPTCompletion() {}, submitChatGPTRegeneration() {} },
+    PR1L: { e: {} },
+    ICEI: { j: {}, F: {}, O: {}, u: {}, S: {} },
+    mnex: { q() {} },
+    QOAZ: { L: {}, y: {} },
+    zBtI: { L() {} },
+    ji7G: { c: {} },
+    ZohB: { appActionRegistry: new Map([["app.get_summary", () => {}]]) },
+  };
+  const seen = [];
+  const modules = (id) => values[id];
+  modules.e = async (id) => seen.push(id);
+  async function load(url) {
+    assert.equal(url, entry);
+    return { __webpack_require__: modules };
+  }
+  // biome-ignore lint/security/noGlobalEval: serialize the same trusted function as the private renderer.
+  const fn = (0, eval)("(" + nativeModule.toString() + ")");
+  const m = await fn("main", view, load);
+  assert.equal(m.M9.accessInputs, services.accountInfo);
+  assert.equal(m.M9.appActions, services.appActions);
+  assert.equal(m.CUt, values.PR1L.e);
+  assert.equal(m.Nzt, values.ICEI.F);
+  assert.equal(m.gzt, values.ICEI.O);
+  assert.equal(m.Tzt, values.ICEI.S);
+  assert.equal(m.VNt, values.QOAZ.L);
+  assert.equal(m.UNt, values.QOAZ.y);
+  assert.equal(m.mDt, values.W3nr.submitChatGPTCompletion);
+  assert.equal(m.z$, values.W3nr.submitChatGPTRegeneration);
+  assert.deepEqual(seen, []);
+  assert.equal(await fn("actions", view, load), values.ZohB);
+  assert.deepEqual(seen, [40881]);
+  delete values.ICEI.F;
+  await assert.rejects(fn("main", view, load), /INCOMPATIBLE/);
+  view.document.scripts[0].src += "?different";
+  await assert.rejects(fn("main", view, load), /INCOMPATIBLE/);
+});

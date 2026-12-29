@@ -243,10 +243,16 @@ export function useWindowGeometry(
     dialog.addEventListener("lostpointercapture", cancel);
     dialog.addEventListener("keydown", keyboard, true);
     heading.addEventListener("dblclick", doubleClick);
-    window.addEventListener("resize", refresh);
+    // useViewport publishes after updating the CSS measurements. The native
+    // fallback is for stand-alone windows mounted outside the main app.
+    const standalone = () => {
+      if (!document.documentElement.style.getPropertyValue("--app-height")) refresh();
+    };
+    window.addEventListener("workspace-viewport", refresh);
+    window.addEventListener("resize", standalone);
     window.addEventListener("blur", blur);
-    window.visualViewport?.addEventListener("resize", refresh);
-    window.visualViewport?.addEventListener("scroll", refresh);
+    window.visualViewport?.addEventListener("resize", standalone);
+    window.visualViewport?.addEventListener("scroll", standalone);
     refresh();
     return () => {
       unregisterDock();
@@ -259,10 +265,11 @@ export function useWindowGeometry(
       dialog.removeEventListener("lostpointercapture", cancel);
       dialog.removeEventListener("keydown", keyboard, true);
       heading.removeEventListener("dblclick", doubleClick);
-      window.removeEventListener("resize", refresh);
+      window.removeEventListener("workspace-viewport", refresh);
+      window.removeEventListener("resize", standalone);
       window.removeEventListener("blur", blur);
-      window.visualViewport?.removeEventListener("resize", refresh);
-      window.visualViewport?.removeEventListener("scroll", refresh);
+      window.visualViewport?.removeEventListener("resize", standalone);
+      window.visualViewport?.removeEventListener("scroll", standalone);
       for (const grip of grips) grip.remove();
       if (oldTabIndex === null) heading.removeAttribute("tabindex");
       else heading.setAttribute("tabindex", oldTabIndex);

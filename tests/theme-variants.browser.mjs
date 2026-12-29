@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium, expect, webkit } from "@playwright/test";
 import { handoffFixture } from "./handoff-fixture.mjs";
+import { visitSetting } from "./settings-page.fixture.mjs";
 
 const families = [
   ["organizer", "organizerVariant", ["light", "dark"]],
@@ -55,7 +56,7 @@ for (const [engine, type] of [
   const settings = async () => {
     if (!(await button("Настройки").isVisible())) await button("Открыть проекты").click();
     await button("Настройки").click();
-    await page.locator('.settings-browser[open] [data-category="appearance"]').click();
+    await visitSetting(page);
   };
   const close = async () => {
     await button("Закрыть настройки").click();

@@ -29,6 +29,7 @@ export function ViewerEditButton({
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const generation = useRef(0);
+  const button = useRef<HTMLButtonElement>(null);
   const identity = source ?? file;
   const active = useRef(true),
     lock = useRef(false),
@@ -37,6 +38,9 @@ export function ViewerEditButton({
   useEffect(() => {
     generation.current++;
     active.current = true;
+    lock.current = false;
+    setBusy(false);
+    setError("");
     setTarget(null);
     return () => {
       active.current = false;
@@ -59,11 +63,11 @@ export function ViewerEditButton({
     setBusy(true);
     setError("");
     try {
-      const match = source?.match(/^\/api\/projects\/([a-zA-Z0-9_-]+)\/files\/content\?([^#]+)$/),
-        query = match ? new URLSearchParams(match[2]) : null;
-      if (match && query?.size === 1 && query.has("path")) {
-        const projectId = match[1]!,
-          path = query.get("path")!;
+      const match = source?.match(/^\/api\/projects\/([a-zA-Z0-9_-]+)\/files\/content\?([^#]+)$/);
+      const projectId = match?.[1];
+      const query = match ? new URLSearchParams(match[2]) : null;
+      const path = query?.get("path");
+      if (projectId && query?.size === 1 && path != null) {
         const g = await api<{ capability: string }>(`/projects/${projectId}/file-tools/access`, {
           method: "POST",
           body: { unlock: true },
@@ -122,22 +126,37 @@ export function ViewerEditButton({
     } catch (e) {
       if (current()) setError(messageOf(e));
     } finally {
-      lock.current = false;
-      if (current()) setBusy(false);
+      // A previous gallery item can finish after a new editor launch has started.
+      if (current()) {
+        lock.current = false;
+        setBusy(false);
+      }
     }
   };
   return (
     <>
       <button
+        ref={button}
         className={compact ? "icon-button" : "secondary"}
         type="button"
         hidden={!!target}
         aria-label={label}
-        title={label}
+        aria-busy={busy}
+        title={busy ? "Открываю редактор…" : label}
         disabled={busy}
         onClick={() => void edit()}
       >
-        {compact ? <Icon name="edit" /> : busy ? "Открываю редактор…" : label}
+        {compact ? (
+          busy ? (
+            <span className="spinner" aria-hidden="true" />
+          ) : (
+            <Icon name="edit" />
+          )
+        ) : busy ? (
+          "Открываю редактор…"
+        ) : (
+          label
+        )}
       </button>
       {error && <span role="alert">{error}</span>}
       {target && (
@@ -145,7 +164,14 @@ export function ViewerEditButton({
           <FileEditor
             {...target}
             projectName="Файл проекта"
-            onClose={() => setTarget(null)}
+            onClose={() => {
+              const version = generation.current;
+              setTarget(null);
+              requestAnimationFrame(() => {
+                if (active.current && version === generation.current)
+                  button.current?.focus({ preventScroll: true });
+              });
+            }}
             onSaved={() =>
               window.dispatchEvent(new CustomEvent("workspace-file-saved", { detail: { source } }))
             }

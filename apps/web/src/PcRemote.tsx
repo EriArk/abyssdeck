@@ -3,6 +3,10 @@ import { Icon } from "./icons";
 import { Remote } from "./Remote";
 import type { Machine, Project } from "./types";
 
+function remoteTarget({ id, machineId }: Project) {
+  return { id, machineId };
+}
+
 export function PcRemote({
   projects,
   machines,
@@ -23,6 +27,7 @@ export function PcRemote({
   const dialog = useRef<HTMLDialogElement>(null);
   const choices = projects.filter(
     (p) =>
+      !p.serverArchived &&
       !p.deleted &&
       !p.archived &&
       p.remoteAvailable &&
@@ -30,13 +35,14 @@ export function PcRemote({
         (m) => m.id === p.machineId && (m.type === "ssh-windows" || m.type === "ssh-linux"),
       ),
   );
-  const byMachine = [...new Map(choices.map((p) => [p.machineId, p])).values()];
-  const [selected, setSelected] = useState(
-    () =>
-      choices.find((p) => p.id === projectId)?.id ??
-      (byMachine.length === 1 ? byMachine[0]?.id : ""),
+  const byMachine = choices
+    .filter((p, i) => choices.findIndex((c) => c.machineId === p.machineId) === i)
+    .map((p) => choices.find((c) => c.id === projectId && c.machineId === p.machineId) ?? p);
+  // A project reassigned while this dialog is open must not select a different PC.
+  const [selected, setSelected] = useState(() =>
+    byMachine.length === 1 && byMachine[0] ? remoteTarget(byMachine[0]) : undefined,
   );
-  const target = choices.find((p) => p.id === selected);
+  const target = choices.find((p) => p.id === selected?.id && p.machineId === selected.machineId);
   const [, setImmersive] = useState(false);
   useEffect(() => {
     const focus = document.activeElement;
@@ -57,6 +63,7 @@ export function PcRemote({
       {target ? (
         <Remote
           projectId={target.id}
+          machineName={target.machineName}
           threadId={target.id === projectId ? threadId : ""}
           visible
           available
@@ -66,27 +73,52 @@ export function PcRemote({
           onImmersiveChange={setImmersive}
         />
       ) : (
-        <div className="empty-state">
-          <button type="button" className="icon-button" aria-label="Назад к чату" onClick={onClose}>
-            <Icon name="back" />
-          </button>
-          <h2>{byMachine.length ? "Выбери компьютер" : "Remote ПК пока не настроен"}</h2>
-          {byMachine.map((p) => (
-            <button
-              type="button"
-              className="secondary"
-              key={p.machineId}
-              onClick={() => setSelected(p.id)}
-            >
-              <Icon name="remote" />
-              {p.machineName}
-            </button>
-          ))}
-          {!byMachine.length && (
-            <button type="button" className="secondary" onClick={onSettings}>
-              Открыть подключения
-            </button>
-          )}
+        <div className="remote-welcome">
+          <div className="remote-card">
+            <div className="remote-control-heading">
+              <h2>{byMachine.length ? "Выбери компьютер" : "Remote ПК пока не настроен"}</h2>
+              <button
+                type="button"
+                className="remote-fab"
+                aria-label="Назад к чату"
+                title="Назад к чату"
+                onClick={onClose}
+              >
+                <Icon name="close" />
+              </button>
+            </div>
+            <div className="remote-panel-body">
+              {byMachine.map((p) => {
+                const machine = machines.find((m) => m.id === p.machineId);
+                const platform = machine?.type === "ssh-windows" ? "Windows" : "Linux";
+                const context = [platform, p.name].filter(Boolean).join(" · ");
+                return (
+                  <button
+                    type="button"
+                    className="remote-host"
+                    key={p.machineId}
+                    aria-label={p.machineName}
+                    aria-description={context}
+                    title={p.machineName}
+                    onClick={() => setSelected(remoteTarget(p))}
+                  >
+                    <Icon name={p.ownerServer ? "server" : "remote"} />
+                    <span>
+                      <strong>{p.machineName}</strong>
+                      <small title={context}>{context}</small>
+                    </span>
+                    <Icon name="chevron" size={16} />
+                  </button>
+                );
+              })}
+              {!byMachine.length && (
+                <button type="button" className="secondary" onClick={onSettings}>
+                  <Icon name="settings" size={18} />
+                  Открыть подключения
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       )}
     </dialog>

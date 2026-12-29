@@ -256,17 +256,21 @@ test("model tool binds the executing thread, deduplicates requests and cannot cr
   const f = await relayFixture();
   try {
     const s = f.service;
+    // Looking at history no longer attaches the writer. Only an explicit
+    // send to this fixture can authorise the tool for its own native turn.
     await f.sessions.resume(f.thread.id);
-    f.rpc.emit("notification", "turn/started", {
-      threadId: f.thread.codexThreadId,
-      turn: { id: "source-turn" },
-    });
+    assert.equal(await f.sessions.owns(f.thread.id), false);
+    assert.equal(f.calls.filter((c) => c.method === "thread/resume").length, 0);
+    await f.sessions.startTurn(f.thread.id, "Check the API with the linked project");
+    const turnId = f.store.thread(f.thread.id).activeTurnId;
+    assert.ok(turnId);
+    assert.equal(await f.sessions.owns(f.thread.id), true);
     const request = {
       id: 90,
       method: "item/tool/call",
       params: {
         threadId: f.thread.codexThreadId,
-        turnId: "source-turn",
+        turnId,
         callId: "call-a",
         tool: "project_relays",
         arguments: {

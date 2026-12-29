@@ -556,12 +556,29 @@
   display: none;
 }
 @media (max-width: 1099px) {
+  /* A modal is in the top layer, outside the workspace's safe padding.
+     Anchor both navigation sheets to the same visual viewport as the editor. */
   .project-sheet {
+    --sheet-head: max(10px, var(--safe-top));
+    --sheet-foot: max(10px, var(--safe-bottom));
+    --sheet-left: max(10px, var(--safe-left));
+    --sheet-right: max(10px, var(--safe-right));
+    --sheet-height: calc(var(--app-height) - var(--sheet-head) - var(--sheet-foot));
+    inset: var(--app-top) 0 auto;
     width: 420px;
-    max-width: calc(100% - 20px);
-    margin: 10px;
-    height: calc(var(--app-height) - 20px);
-    max-height: calc(var(--app-height) - 20px);
+    max-width: calc(100% - var(--sheet-left) - var(--sheet-right));
+    margin: var(--sheet-head) var(--sheet-right) var(--sheet-foot) var(--sheet-left);
+    height: var(--sheet-height);
+    max-height: var(--sheet-height);
+  }
+  :root[data-keyboard="true"] .project-sheet {
+    --sheet-foot: 6px;
+  }
+  /* GPT already applies these insets inside its message list and composer. */
+  .workspace:not(.gpt-workspace, [data-view="remote"], [data-remote-immersive="true"])
+  > .workspace-content,
+  .gpt-workspace[data-view="results"] > .workspace-content {
+    padding-inline: var(--safe-left) var(--safe-right);
   }
   .sheet-content {
     padding: 0 13px;

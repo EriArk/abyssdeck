@@ -1263,3 +1263,69 @@ test("explicit presentation audit is exact-message public-only and never execute
   );
   await assert.rejects(f.read({ ...input, messageId: undefined }), /INVALID_REQUEST/);
 });
+
+test("one direct model without a slider cannot erase other GPT choices or invent availability", async () => {
+  const f = fixture(),
+    accountFingerprint = await f.binding();
+  const normal = {
+    id: "latest",
+    enabled: true,
+    display_text_for_intelligence: "Latest",
+    intelligence_presets: [
+      {
+        id: 11,
+        title: "High",
+        model_slug: "thinking",
+        thinking_effort: "high",
+        preset_type: "available",
+      },
+    ],
+  };
+  const direct = {
+    id: "video",
+    enabled: true,
+    display_text_for_intelligence: "Direct",
+    slugs: ["plain"],
+    intelligence_presets: [],
+  };
+  const catalog = { versions: [normal, direct] };
+  f.service.kWt.safeGet = async () => catalog;
+  const read = () => f.read({ operation: "readModels", accountFingerprint });
+  const original = await read();
+  assert.equal(original.versions.length, 1);
+  assert.equal(original.versions[0].presets[0].id, 11);
+  const item = {
+    id: "video",
+    label: "Direct",
+    hasIntelligencePresets: false,
+    options: [{ slug: "plain" }],
+  };
+  const parsed = { modelConfigBySlug: { plain: {} }, versionOptions: [item] };
+  f.service.parseModels = () => parsed;
+  f.service.modelDisabled = () => false;
+  const list = await read();
+  assert.deepEqual(list.versions[1], {
+    id: "single:video:plain",
+    label: "Direct",
+    enabled: true,
+    presets: [{ id: 0, label: "По умолчанию", model: "plain", effort: null, available: true }],
+  });
+  item.options.push({ slug: "other" });
+  assert.deepEqual(await read(), original);
+  item.options.pop();
+  f.service.modelDisabled = () => true;
+  assert.deepEqual(await read(), original);
+  f.service.modelDisabled = () => false;
+  parsed.modelConfigBySlug.plain.isWorkModeModel = true;
+  assert.deepEqual(await read(), original);
+  parsed.modelConfigBySlug.plain.isWorkModeModel = false;
+  direct.disabled = true;
+  assert.deepEqual(await read(), original);
+  direct.disabled = false;
+  delete direct.intelligence_presets;
+  assert.deepEqual(await read(), list);
+  f.service.parseModels = () => {
+    throw Error("Native shape changed");
+  };
+  assert.deepEqual(await read(), original);
+});

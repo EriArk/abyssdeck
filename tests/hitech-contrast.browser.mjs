@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { chromium, expect, webkit } from "@playwright/test";
 import { handoffFixture } from "./handoff-fixture.mjs";
+import { openSettingsHome, visitSetting } from "./settings-page.fixture.mjs";
 
 // Resolve the actual CSS foreground against the nearest opaque reading surface,
 // including every opaque gradient stop. Translucent grain/glints are decorative.
@@ -203,9 +204,8 @@ for (const [engine, type] of [
       await capture.locator("textarea").fill("Читаемый текст на своём экране");
       await check(capture.locator("textarea"), `${width} capture body`);
       await capture.getByRole("button", { name: "Закрыть", exact: true }).click();
-      if (await button("Закрыть проекты").isVisible()) await button("Закрыть проекты").click();
-      await button("Настройки").click();
-      await page.locator('.settings-browser[open] [data-category="appearance"]').click();
+      await openSettingsHome(page);
+      await visitSetting(page);
       await check(
         page.locator(".settings-dialog .theme-option.hitech-2000s small"),
         `${width} settings description`,
@@ -245,6 +245,7 @@ for (const [engine, type] of [
       }
       await page.screenshot({ path: `${out}/core-${width}.png`, animations: "disabled" });
       await button("Закрыть основу проекта").click();
+      await button("Закрыть обзор проекта").click();
       await expect(draft).toHaveValue("Сохранить мой черновик");
     }
     // GPT shares the materials, but has its own navigation and Settings markup.
@@ -315,10 +316,10 @@ for (const [engine, type] of [
       await page.mouse.move(0, 0);
       await page.screenshot({ path: `${out}/gpt-navigation-${width}.png`, animations: "disabled" });
       if (width < 1100) await button("Закрыть проекты").click();
-      await button("Настройки").click();
-      await page.locator('.settings-browser[open] [data-category="appearance"]').click();
+      await openSettingsHome(page);
+      await visitSetting(page);
       await check(
-        page.locator(".gpt-settings .theme-option.hitech-2000s small"),
+        page.locator(".settings-dialog .theme-option.hitech-2000s small"),
         `${width} GPT Settings`,
       );
       await button("Закрыть настройки").click();

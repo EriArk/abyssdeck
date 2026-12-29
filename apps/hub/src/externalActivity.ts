@@ -6,7 +6,7 @@ import type { Store } from "./store.js";
 
 export class ExternalActivity {
   readonly errors = new Map<string, string>();
-  private pending?: Promise<void>;
+  private pending = new Map<string, Promise<void>>();
   private watchers = 0;
   private lastPoll = 0;
   private timer: NodeJS.Timeout;
@@ -42,60 +42,70 @@ export class ExternalActivity {
   async close() {
     this.stopped = true;
     clearInterval(this.timer);
-    await this.pending;
+    await Promise.all(this.pending.values());
   }
-  refresh(): Promise<void> {
-    if (this.stopped || engineAdmissionPending()) return Promise.resolve();
-    if (this.pending) return this.pending;
-    this.pending = this.poll().finally(() => {
-      this.pending = undefined;
-    });
-    return this.pending;
+  async refresh(machineId?: string): Promise<void> {
+    if (this.stopped || engineAdmissionPending()) return;
+    if (!machineId) this.lastPoll = Date.now();
+    await Promise.all(
+      this.config.machines
+        .filter(
+          (m) =>
+            m.codex.enabled !== false && m.codex.activityNode && (!machineId || machineId === m.id),
+        )
+        .map((machine) => {
+          const previous = this.pending.get(machine.id);
+          if (previous) return previous;
+          const pending = this.poll(machine).finally(() => this.pending.delete(machine.id));
+          this.pending.set(machine.id, pending);
+          return pending;
+        }),
+    );
   }
-  private async poll() {
-    this.lastPoll = Date.now();
-    for (const machine of this.config.machines.filter(
-      (m) => m.codex.enabled !== false && m.codex.activityNode,
-    )) {
-      const projects = this.catalog.projects().filter((p) => p.machineId === machine.id);
-      if (!projects.length) continue;
-      try {
-        await this.catalog.syncThreads(machine.id);
-        const ids = this.store.db
-          .prepare("SELECT id,codexThreadId,projectId FROM threads WHERE archived=0")
-          .all()
-          .filter((t) => projects.some((p) => p.id === t.projectId))
-          .slice(0, 3000);
-        const rows = await this.reader(
-          machine,
-          await this.home(machine.id),
-          ids.map((t) => String(t.codexThreadId)),
-        );
-        this.errors.delete(machine.id);
-        for (const row of rows) {
-          const thread = this.store.threadByCodex(row.threadId);
-          if (!thread || (await this.owned(thread.id))) continue;
-          this.apply(thread.id, row);
-        }
-      } catch {
-        this.errors.set(machine.id, `${machine.name}: внешняя активность пока недоступна`);
-        for (const project of projects)
-          for (const t of this.store.threads(project.id))
-            if (
-              t.activitySource === "external" &&
-              ["starting", "running", "waiting_approval"].includes(t.status) &&
-              !(await this.owned(t.id))
-            ) {
-              this.store.setStatus(t.id, "unknown", t.activeTurnId);
-              this.emit(
-                this.store.append(t.id, "session.state", {
-                  status: "unknown",
-                  activitySource: "external",
-                  activeTurnId: t.activeTurnId,
-                }),
-              );
-            }
+  private async poll(machine: MachineConfig) {
+    const projects = this.catalog.projects().filter((p) => p.machineId === machine.id);
+    if (!projects.length) return;
+    try {
+      await this.catalog.syncThreads(machine.id);
+      const ids = this.store.db
+        .prepare("SELECT id,codexThreadId,projectId FROM threads WHERE archived=0")
+        .all()
+        .filter((t) => projects.some((p) => p.id === t.projectId))
+        .slice(0, 3000);
+      const rows = await this.reader(
+        machine,
+        await this.home(machine.id),
+        ids.map((t) => String(t.codexThreadId)),
+      );
+      this.errors.delete(machine.id);
+      for (const row of rows) {
+        const thread = this.store.threadByCodex(row.threadId);
+        if (
+          !thread ||
+          !projects.some((p) => p.id === thread.projectId) ||
+          (await this.owned(thread.id))
+        )
+          continue;
+        this.apply(thread.id, row);
       }
+    } catch {
+      this.errors.set(machine.id, `${machine.name}: внешняя активность пока недоступна`);
+      for (const project of projects)
+        for (const t of this.store.threads(project.id))
+          if (
+            t.activitySource === "external" &&
+            ["starting", "running", "waiting_approval"].includes(t.status) &&
+            !(await this.owned(t.id))
+          ) {
+            this.store.setStatus(t.id, "unknown", t.activeTurnId);
+            this.emit(
+              this.store.append(t.id, "session.state", {
+                status: "unknown",
+                activitySource: "external",
+                activeTurnId: t.activeTurnId,
+              }),
+            );
+          }
     }
     this.store.changes.emit("navigation");
   }

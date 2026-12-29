@@ -78,7 +78,7 @@ export function registerProjectSetup(
       path = machine.type === "ssh-windows" ? win32 : posix;
     const canonical = (value: string) =>
       machine.type === "ssh-windows" ? path.resolve(value).toLowerCase() : path.resolve(value);
-    await sessions.catalog.refresh(true);
+    await sessions.catalog.refresh(true, machine.id);
     const existing = sessions.catalog
       .publicProjects()
       .find(
