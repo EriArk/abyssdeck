@@ -147,15 +147,12 @@
   opacity: 1;
 }
 :root[data-theme] .navigation-header .nav-mobile-switch button .activity-badge {
-  color: var(--rail-key-ink);
-  background: var(--rail-key);
-  opacity: 1;
-}
-:root[data-theme] .navigation-header .nav-mobile-switch button .activity-badge.is-empty {
-  background: transparent;
   color: var(--rail-ink);
+  background: transparent;
+  padding: 0;
   box-shadow: none;
   text-shadow: inherit;
+  opacity: 1;
 }
 :root[data-theme] .navigation-header .nav-mobile-switch button .activity-badge b {
   color: inherit;

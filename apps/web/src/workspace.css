@@ -684,17 +684,6 @@
   min-height: 100%;
   display: flow-root;
 }
-:root[data-theme="crt-green"] .nav-project.selected .activity-badge {
-  color: var(--accent-ink);
-}
-:root[data-theme="crt-green"] .nav-project.selected .activity-badge.is-unread {
-  background: color-mix(in srgb, var(--accent-ink) 12%, transparent);
-}
-:root[data-theme="crt-green"] .nav-project.selected .spinner {
-  border-color: color-mix(in srgb, var(--accent-ink) 25%, transparent);
-  border-top-color: var(--accent-ink);
-}
-
 .working .spinner {
   width: 17px;
   height: 17px;
@@ -715,10 +704,13 @@
   min-width: 16px;
   color: var(--accent);
 }
+/* The ring lives on its badge surface, even in a highlighted row or a case tab. */
 .activity-badge .spinner {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
   flex: none;
+  border-color: color-mix(in srgb, currentColor 34%, transparent);
+  border-top-color: currentColor;
 }
 .activity-badge b {
   font: inherit;
