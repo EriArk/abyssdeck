@@ -22,6 +22,7 @@ import checkpoint_retention
 import backup_storage
 import workspace_activation
 import owner_server_activation
+import owner_server_checks
 import machine_recovery
 
 
@@ -320,12 +321,26 @@ def main():
             stages['webStartMs'] = round((time.monotonic() - phase_started) * 1000)
             downtime_ms = round((time.monotonic() - stopped_at) * 1000)
             run(['python3', str(release / 'ops/linux/publish-web.py'), a.revision, '--state', str(state)])
-            run(['docker', 'exec', 'codex-web-engine', 'node', 'dist/doctor.js', '--config', '/config/config.json', '--json', '--public'], stdout=subprocess.DEVNULL)
+            # Keep measured timings even if a later diagnostic fails. Gateway
+            # readiness proves neither the postchecks nor deployment completion.
+            record = dict(revision=a.revision, previousRevision=a.expected, schema=proof['schema'],
+                          separated=True, checkpoint=str(checkpoint) if checkpoint else None,
+                          preparationMs=preparation_ms, downtimeMs=downtime_ms, stages=stages,
+                          verification=str(Path(a.verification).resolve()))
+            if checkpoint:
+                engine_checkpoint.write_json(checkpoint / 'gateway-ready.json',
+                                             dict(record, readyAt=int(time.time() * 1000)))
+            if any(m.get('ownerServer') for m in (workspace_config or config).get('machines', [])):
+                record['installationChecks'] = owner_server_checks.verify(state, a.revision, proof['schema'], config)
+                print(json.dumps({'installationChecks': record['installationChecks']}))
+            else:
+                run(['docker', 'exec', 'codex-web-engine', 'node', 'dist/doctor.js', '--config', '/config/config.json', '--json', '--public'], stdout=subprocess.DEVNULL)
             backup_env = Path.home() / '.config/codex-web/backup.env'
             if backup_env.exists():
                 update_env(backup_env, dict(CODEX_WEB_IMAGE='codex-web-hub:' + a.revision, CODEX_WEB_REVISION=a.revision))
+            atomic(state / ('deployment-' + a.revision + '.json'),
+                   dict(record, healthy=True, deployedAt=datetime.now(timezone.utc).isoformat()))
             status('installed', installedAt=int(time.time()*1000))
-            atomic(state / ('deployment-' + a.revision + '.json'), dict(revision=a.revision, previousRevision=a.expected, schema=proof['schema'], healthy=True, separated=True, checkpoint=str(checkpoint) if checkpoint else None, preparationMs=preparation_ms, downtimeMs=downtime_ms, stages=stages, deployedAt=datetime.now(timezone.utc).isoformat(), verification=str(Path(a.verification).resolve())))
         except Exception:
             status('failed', code='ENGINE_MAINTENANCE_FAILED')
             if not exposed:

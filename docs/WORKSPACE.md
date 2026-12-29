@@ -2,6 +2,24 @@
 
 The global Tasks and Notes lists share project filters and compact split-list/detail geometry. Opening Project Home filters the same storage; it does not create another notebook or task collection. Phone editing uses a single screen with a back control; iPad retains independent list and editor scrolling.
 
+## Choosing a work device
+
+If the owner has enabled [server work](OWNER_SERVER.md), open the personal Codex
+project list. Use the switch between Settings and Quick Capture. The monitor
+selects the computer. The stacked drives select the server. A server icon beside
+the project name stays visible when the drawer closes on a phone. On an iPad
+with a keyboard, press ⌘K to open the same choices in command search.
+
+The server has its own projects, files, dialogs and terminal. An offline computer
+can stay offline. Select a server project to start work there. Changing the
+selection leaves running tasks on their original device and keeps each chat's
+draft. To use a local file in a server project, transfer it explicitly.
+
+The activity ring marks a running task even when its project or chat is selected.
+With reduced motion the ring stays visible without rotating. A question mark
+means that input is needed. See the [Codex tool guide](CODEX_CAPABILITIES_2026-12-26.md)
+and [method inventory](CODEX_RPC_COVERAGE.md) for supported actions.
+
 ## Notes / issue #84
 
 Capture a visible Codex/GPT user or assistant message with the note icon next to copy. Choose a project or Unassigned and save directly to the authenticated Hub. A frozen source records exact visible text, role, native conversation identity, message/turn identity and capture time. The editable note body is independent. A unique source/content/destination fingerprint and a stable request UUID make lost-response retries idempotent.

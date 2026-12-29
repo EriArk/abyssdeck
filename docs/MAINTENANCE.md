@@ -138,6 +138,33 @@ Machine labels are anonymous indexes. Reports omit configured Windows paths, hos
 A successful metadata probe is not proof of the full turn contract. Codex 0.153.4 is the exercised Windows version; other versions receive a verification warning. The native compatibility gate is implemented; per-machine allowed project roots remain issue #6.
 
 
+## Owner server postchecks
+
+For a direct owner server, `upgrade-engine.py` keeps the raw `doctor --public`
+diagnostic and adds host checks in [owner_server_checks.py](../ops/linux/owner_server_checks.py).
+The deployment record stores the Doctor verdict, explicit warnings, disconnected
+computer indexes and the private gateway result separately. The ordinary Doctor
+continues to report unreachable machines. The checks run after public admission.
+They grant no exception to the idle, backup, binding or admission checks.
+
+- The engine uses the host network. The owner desktop name exists in guacd's
+  private network. A short-lived read-only container in that network must receive
+  an RFB greeting from the exact configured desktop. It receives no password,
+  user input, bind mounts or screenshot. Never publish a VNC port to satisfy a
+  diagnostic. The server's SSH, Codex, account, models and desktop secret checks
+  must also succeed.
+- An existing, unchanged computer may be offline. Both its SSH and display probes
+  must have failed with transport errors. The direct route must resolve to the
+  same numeric host on two distinct ports. Both connections must independently
+  report host or network unreachable, or host down. A timeout, refused connection,
+  key or login error, changed target or unresolved active turn prevents acceptance.
+- Preserve an initial failure after admission. Check the current release pointer,
+  container identities, actual shell and file access, original account binding and
+  public version before completing postchecks under the deployment and GPT host
+  locks. New team checkpoints retain measured timings in `gateway-ready.json`
+  after publication. This file does not certify completion or authorize rollback.
+  Never rerun first activation or restore over accepted writes.
+
 ## Password change, logout and local recovery
 
 Codex and GPT Settings share the same account controls. **Change password** asks for the current and new passwords; the new password retains the enrollment policy (at least 12 characters, Argon2id). It revokes every old session and gives the initiating browser a fresh cookie and CSRF token. **Sign out all devices** revokes all sessions including the initiating browser. Neither action stops native Codex work, queued prompts or durable GPT sends.

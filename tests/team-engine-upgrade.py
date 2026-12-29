@@ -12,6 +12,7 @@ import subprocess
 
 sys.path.insert(0, str(Path('ops/linux').resolve()))
 import engine_checkpoint as checkpoint
+import owner_server_checks as server_checks
 
 OWNER = '11111111-1111-4111-8111-111111111111'
 MEMBER = '22222222-2222-4222-8222-222222222222'
@@ -402,6 +403,98 @@ class WarmCheckpointTest(unittest.TestCase):
             checkpoint.create(self.state, other, 'aaaaaaa', prepared=prepared)
 
 
+class OwnerServerChecksTest(unittest.TestCase):
+    def setUp(self):
+        self.pc = dict(id='desk', type='ssh-linux', ssh=dict(configFile='/private/config', target='desk'),
+                       remote=dict(host='192.0.2.7', port=3389))
+        host = dict(id='hub-host', ownerServer=True, remote=dict(provider='vnc',
+                    host='abyssdeck-owner-desktop', port=5900, passwordSecret='ABYSSDECK_OWNER_VNC'))
+        self.original = dict(machines=[self.pc.copy()])
+        self.live = dict(machines=[self.pc, host], projects=[])
+        good = ['database', 'database-file', 'results-directory', 'configuration-file',
+                'hub-http', 'public-https', 'guacd']
+        good += ['machine-2/' + name for name in ['ssh', 'codex-executable', 'app-server-stdio',
+                                                  'codex-login', 'models', 'remote-secret']]
+        self.errors = [dict(boundary=key, code=code, state='error') for key, code in [
+            ('machine-1/ssh', 'SSH_UNREACHABLE'), ('machine-1/remote-tcp', 'REMOTE_TCP'),
+            ('machine-2/remote-tcp', 'REMOTE_TCP')]]
+        self.report = dict(format=1, revision='abcdef0', schemaVersion=31, ok=False,
+                           machines=[{'id': 'machine-1'}, {'id': 'machine-2'}],
+                           checks=self.errors + [dict(boundary=k, code='OK', state='ok') for k in good])
+        self.gateway = self.enterContext(patch.object(server_checks, 'gateway_check'))
+        self.route = self.enterContext(patch.object(server_checks.subprocess, 'check_output',
+                                       return_value='hostname 192.0.2.7\nport 22\n'))
+        self.connect = self.enterContext(patch.object(server_checks.socket, 'create_connection',
+                                       side_effect=OSError(server_checks.errno.EHOSTUNREACH, 'offline')))
+        self.folder = self.enterContext(tempfile.TemporaryDirectory())
+        path = Path(self.folder) / 'hub.db'
+        self.live['hub'] = dict(databasePath=str(path))
+        self.db = sqlite3.connect(path)
+        self.addCleanup(self.db.close)
+        self.db.executescript("""
+            CREATE TABLE catalog_projects (id TEXT PRIMARY KEY, machineId TEXT);
+            CREATE TABLE threads (projectId TEXT, activeTurnId TEXT);
+            INSERT INTO threads VALUES ('unassigned-hub-host','active-server');
+        """)
+
+    def verify(self):
+        return server_checks.assess(self.report, 'abcdef0', 31, self.original, self.live)
+
+    def test_private_gateway_and_offline_computer_while_server_runs(self):
+        result = self.verify()
+        self.assertEqual(result['offlineComputers'], ['machine-1'])
+        self.assertFalse(result['doctorOk'])
+        self.gateway.assert_called_once_with('abcdef0')
+        self.assertEqual([a.args[0][1] for a in self.connect.call_args_list], [22,3389])
+
+    def test_requires_working_private_gateway_even_after_green_doctor(self):
+        self.report.update(ok=True, checks=[c for c in self.report['checks'] if c['state']=='ok'])
+        self.report['checks'].append(dict(boundary='machine-2/remote-tcp', code='REMOTE_TCP', state='ok'))
+        self.gateway.side_effect = RuntimeError('private route broken')
+        with self.assertRaisesRegex(RuntimeError,'private route broken'):
+            self.verify()
+
+    def test_wrong_key_auth_and_non_machine_faults_stay_blocking(self):
+        for code in ['SSH_HOST_KEY_FAILED','SSH_AUTH_FAILED','SSH_TIMEOUT','SSH_CLIENT_UNAVAILABLE']:
+            self.errors[0]['code'] = code
+            with self.assertRaisesRegex(RuntimeError,'DOCTOR_FAILURE'):
+                self.verify()
+        self.errors[0]['code'] = 'SSH_UNREACHABLE'
+        self.report['checks'].append(dict(boundary='hub-http', code='HUB_HEALTH', state='error'))
+        with self.assertRaisesRegex(RuntimeError,'DOCTOR_FAILURE'):
+            self.verify()
+
+    def test_changed_computer_and_missing_server_model_list_stay_blocking(self):
+        self.pc['name'] = 'replacement'
+        with self.assertRaisesRegex(RuntimeError, 'DOCTOR_PC_CHANGED'):
+            self.verify()
+        self.pc.pop('name')
+        self.report['checks'] = [c for c in self.report['checks'] if c['boundary']!='machine-2/models']
+        with self.assertRaisesRegex(RuntimeError, 'DOCTOR_SERVER'):
+            self.verify()
+
+    def test_ambiguous_routes_and_unconfirmed_offline_state_stay_blocking(self):
+        for route in ['hostname 192.0.2.6\nport 22', 'hostname 192.0.2.7\nport 22\nproxyjump relay']:
+            self.route.return_value = route
+            with self.assertRaisesRegex(RuntimeError,'PC_ROUTE_UNPROVEN'):
+                self.verify()
+        self.route.return_value = 'hostname 192.0.2.7\nport 22'
+        for cause in [server_checks.errno.ECONNREFUSED, server_checks.errno.ETIMEDOUT, None]:
+            self.connect.side_effect = OSError(cause, 'uncertain')
+            with self.assertRaisesRegex(RuntimeError,'PC_ROUTE_UNPROVEN'):
+                self.verify()
+
+    def test_active_or_unmapped_machine_cannot_be_declared_idle(self):
+        self.db.execute("INSERT INTO catalog_projects VALUES('catalog','desk')")
+        self.live['projects'] = [dict(id='seed', machineId='desk')]
+        for project in ['unassigned-desk','catalog','seed','unmapped']:
+            with self.db:
+                self.db.execute("DELETE FROM threads")
+                self.db.execute("INSERT INTO threads VALUES (?, 'live')", (project,))
+            with self.assertRaisesRegex(RuntimeError,'PC_ACTIVE_OR_UNKNOWN'):
+                self.verify()
+
+
 class UpgraderTest(unittest.TestCase):
     setUp = CheckpointTest.setUp
 
@@ -497,7 +590,23 @@ class UpgraderTest(unittest.TestCase):
         self.assertIn('restoreRehearsalMs', receipt['stages']['checkpoint'])
         self.assertTrue((saved / 'admitted.json').exists())
         self.assertTrue((saved / 'verified.json').exists())
+        ready = json.loads((saved / 'gateway-ready.json').read_text())
+        self.assertEqual(ready['stages'], receipt['stages'])
+        self.assertEqual(ready['downtimeMs'], receipt['downtimeMs'])
+        self.assertNotIn('healthy', ready)
         self.assertEqual(json.loads((self.state / 'web-releases/maintenance.json').read_text())['state'], 'installed')
+
+    def test_installed_owner_server_records_host_checks_without_a_second_doctor(self):
+        self.config['machines'] = [dict(id='hub-host', ownerServer=True)]
+        (self.state / 'config.json').write_text(json.dumps(self.config))
+        result = dict(doctorOk=False, gatewayVnc=True, publicHealth=True, offlineComputers=[])
+        with patch.object(server_checks, 'verify', return_value=result) as diagnostic:
+            events = self.execute()
+        diagnostic.assert_called_once_with(self.state, 'ccccccc', 28, self.config)
+        self.assertFalse(any('dist/doctor.js' in args for args in events))
+        saved = json.loads((self.state / 'deployment-ccccccc.json').read_text())
+        self.assertEqual(saved['installationChecks'], result)
+        self.assertTrue(saved['healthy'])
 
     def test_web_only_image_rejected_before_touching_running_services(self):
         events = self.execute(failure='web_only')
@@ -539,6 +648,11 @@ class UpgraderTest(unittest.TestCase):
         self.assertIn('ENGINE_REVISION=ccccccc', (self.state / 'deploy.env').read_text())
         self.assertFalse(any('compose' in args and args[-2:] == ['engine', 'hub'] for args in events))
         saved = next((self.state / 'backups').glob('before-team-engine-*'))
+        self.assertFalse((self.state / 'deployment-ccccccc.json').exists())
+        ready = json.loads((saved / 'gateway-ready.json').read_text())
+        self.assertEqual(ready['revision'], 'ccccccc')
+        self.assertIn('webStartMs', ready['stages'])
+        self.assertNotIn('healthy', ready)
         with self.assertRaisesRegex(RuntimeError, 'ALREADY_ADMITTED'):
             checkpoint.restore(self.state, saved)
 
