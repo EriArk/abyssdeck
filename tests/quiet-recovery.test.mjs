@@ -3,6 +3,31 @@ import test from "node:test";
 import { api, configureApi } from "../apps/web/src/api.ts";
 import { waitingGptJob } from "../apps/web/src/gptState.ts";
 
+test("only parameterless JSON posts acquire an empty object", async () => {
+  const original = globalThis.fetch;
+  const upload = new Blob(["test"]);
+  try {
+    for (const [options, expected, type] of [
+      [{ method: "POST" }, "{}", "application/json"],
+      [{ method: "POST", body: null }, "null", "application/json"],
+      [{ method: "POST", body: false }, "false", "application/json"],
+      [{ method: "POST", body: { kind: "shell" } }, '{"kind":"shell"}', "application/json"],
+      [{ method: "POST", raw: upload }, upload, "application/octet-stream"],
+      [{ method: "DELETE" }, undefined, undefined],
+      [{}, undefined, undefined],
+    ]) {
+      globalThis.fetch = async (_url, init) => {
+        assert.equal(init.body, expected);
+        assert.equal(init.headers["Content-Type"], type);
+        return Response.json({});
+      };
+      await api("/test", options);
+    }
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
 test("reads quietly retry transport failure once; writes and permanent failures do not", async () => {
   const original = globalThis.fetch;
   let calls = 0;

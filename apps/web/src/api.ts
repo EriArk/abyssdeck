@@ -110,11 +110,15 @@ async function readWithRecovery<T>(path: string, options: ApiOptions): Promise<T
 async function request<T>(path: string, options: ApiOptions = {}): Promise<T> {
   if (sessionRotation && path !== "/auth/password") await sessionRotation;
   const requestSession = sessionRevision;
+  // A relay can forward an empty POST as a chunked stream. Fastify then needs
+  // a media type and a valid payload, even for actions with no parameters.
+  const body =
+    options.method === "POST" && options.body === undefined && !options.raw ? {} : options.body;
   const headers: Record<string, string> = {};
   if (pageWorkspace && !/^\/auth\/(?:status|login|join|invitation|recover|setup)$/.test(path))
     headers["X-Workspace-Id"] = pageWorkspace;
   if (options.raw) headers["Content-Type"] = "application/octet-stream";
-  if (options.body !== undefined) headers["Content-Type"] = "application/json";
+  if (body !== undefined) headers["Content-Type"] = "application/json";
   if (options.method && options.method !== "GET") headers["X-CSRF-Token"] = csrf;
   if (options.key) headers["Idempotency-Key"] = options.key;
   if (options.fileCapability) headers["X-File-Capability"] = options.fileCapability;
@@ -123,7 +127,7 @@ async function request<T>(path: string, options: ApiOptions = {}): Promise<T> {
     response = await fetch(`/api${path}`, {
       method: options.method ?? "GET",
       headers,
-      body: options.raw ?? (options.body === undefined ? undefined : JSON.stringify(options.body)),
+      body: options.raw ?? JSON.stringify(body),
       credentials: "same-origin",
       cache: "no-store",
       signal: options.signal,

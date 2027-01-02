@@ -1,6 +1,7 @@
 ﻿import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import { api, configureApi } from "../apps/web/src/api.ts";
 import { terminalFormInput } from "../apps/web/src/terminalInput.ts";
 import { devicesFixture } from "./devices-fixture.mjs";
 
@@ -24,6 +25,41 @@ async function create(f) {
 }
 const release = (f, id, headers = f.headers) =>
   f.app.inject({ url: `/api/device-terminals/${id}/release`, method: "POST", headers });
+test("terminal ticket and release pass through a chunked HTTP relay", async () => {
+  const f = await devicesFixture(undefined, { devices: { terminalProbe: async () => "idle" } });
+  const original = globalThis.fetch;
+  try {
+    const terminal = await create(f);
+    const base = `/device-terminals/${terminal.id}`;
+    const calls = [];
+    configureApi(f.headers["x-csrf-token"], () => {});
+    globalThis.fetch = async (url, { method, headers, body }) => {
+      calls.push(url);
+      const result = await f.app.inject({
+        url,
+        method,
+        headers: {
+          origin: f.headers.origin,
+          cookie: f.headers.cookie,
+          "transfer-encoding": "chunked",
+          ...headers,
+        },
+        payload: body,
+      });
+      return new Response(result.body, { status: result.statusCode });
+    };
+    const { ticket } = await api(`${base}/ticket`, { method: "POST" });
+    assert.match(ticket, /^[A-Za-z0-9_-]{43}$/);
+    signal(f.processes[0], "prompt");
+    assert.deepEqual(await api(`${base}/release`, { method: "POST" }), { ok: true });
+    await wait();
+    assert.equal(f.processes[0].killed, true);
+    assert.deepEqual(calls, [`/api${base}/ticket`, `/api${base}/release`]);
+  } finally {
+    globalThis.fetch = original;
+    await f.close();
+  }
+});
 test("terminal form adds one Enter after clipboard line endings and preserves multiline content", () => {
   for (const suffix of ["", "\n", "\r\n", "\n\n"])
     assert.equal(terminalFormInput("sudo command" + suffix), "sudo command\r");
